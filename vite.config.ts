@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 const isGitHubActions = Boolean(
@@ -16,5 +16,9 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: ['wink-nlp', 'wink-eng-lite-web-model']
+  },
+  test: {
+    include: ['src/**/*.test.ts'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/.tmp/**'],
   }
 });

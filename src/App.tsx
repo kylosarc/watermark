@@ -83,13 +83,14 @@ import { setCurrentFile, getCurrentFile, subscribeCurrentFile } from './lib/curr
 import { getToolPreferences, storeToolPreferences, type ToolPreferences } from './lib/preferences';
 import { loadAuditTrail, getAuditEntries, clearAuditTrail, exportAuditTrail, auditLog, type AuditEntry } from './lib/audit';
 import './styles.css';
+import './styles-sanitize.css';
 
 const ACCEPTED_TYPES = 'image/*,video/mp4,video/quicktime,audio/*,.txt,.md,.json,.html,.csv,.xml,.yaml,.yml,.js,.ts,.py,.go,.rs,.java,.c,.cpp,.h,.rb,.php,.sql,.sh,.css,.docx,.pptx,.pdf';
 const SAMPLE_NAME = 'alpine_dawn_capture_2025.jpg';
 
 type AppMode = 'inspect' | 'provenance' | 'transform';
 type View = 'inspector' | 'batch' | 'diff' | 'simulator' | 'playground' | 'lineage' | 'text' | 'evidence' | 'settings' | 'edit';
-type InspectorTab = 'overview' | 'assertions' | 'cryptography' | 'metadata' | 'raw-json';
+type InspectorTab = 'overview' | 'assertions' | 'cryptography' | 'metadata' | 'sanitize' | 'raw-json';
 
 const STATUS_LABELS: Record<VerificationStatus, string> = {
   idle: 'Ready',
@@ -180,6 +181,7 @@ const INSPECTOR_TABS = [
   { id: 'assertions' as InspectorTab, label: 'Assertions & Ingredients', icon: Layers },
   { id: 'cryptography' as InspectorTab, label: 'Cryptographic Proof', icon: Lock },
   { id: 'metadata' as InspectorTab, label: 'File Metadata', icon: ScanSearch },
+  { id: 'sanitize' as InspectorTab, label: 'Sanitize & Verify', icon: ShieldCheck },
   { id: 'raw-json' as InspectorTab, label: 'Raw JSON Manifest', icon: Code }
 ];
 
@@ -454,7 +456,7 @@ function AssertionSearch({ assertions }: { assertions: string[] }) {
   );
 }
 
-import { BinaryInspector, HashCalculatorPanel, MetadataTab, ManifestCard, CryptoCheck, EmptyInspector } from './features/inspector';
+import { BinaryInspector, HashCalculatorPanel, MetadataTab, ManifestCard, CryptoCheck, EmptyInspector, SanitizePanel } from './features/inspector';
 import { BatchView } from './features/batch/BatchView';
 import { DiffView } from './features/provenance/DiffView';
 import { LineageView } from './features/provenance/LineageView';
@@ -2227,6 +2229,11 @@ export default function App() {
             {/* TAB: File Metadata */}
             {inspectorTab === 'metadata' && (
               <MetadataTab file={file} sha256={result?.sha256 ?? ''} />
+            )}
+
+            {/* TAB: Sanitize & Verify */}
+            {inspectorTab === 'sanitize' && (
+              <SanitizePanel file={file} result={result} showToast={showToast} />
             )}
 
             {/* TAB: Raw JSON */}

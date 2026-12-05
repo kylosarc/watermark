@@ -175,7 +175,9 @@ source-visible; no draft is sent to a thesaurus or language service.
 ### 🛠️ Work With Your Files
 
 * Edit selected metadata
-* Sanitize metadata
+* Filter metadata for inspection and JSON export
+* Create a losslessly cleaned image copy with before/after SHA-256, removed carrier list, and a fresh C2PA/metadata re-scan
+* Preserve orientation, color profile, copyright, or C2PA when the use case needs it
 * Compare hashes before and after changes
 * Perform provenance-aware image editing
 * Extract text from supported documents
@@ -264,9 +266,11 @@ tmux new-session -d -s watermark "cd dist && python3 -m http.server 42069 --bind
 npm run build
 npm run typecheck
 npm test
+npm run security:check
 ```
 
-Every push and pull request to `main` runs `.github/workflows/ci.yml`: install, typecheck, tests, and a production build.
+Every push and pull request to `main` runs `.github/workflows/ci.yml`: install,
+typecheck, tests, security invariants, dependency audit, and a production build.
 
 ## Architecture
 
@@ -286,6 +290,7 @@ src/
 │   ├── textAnalysis.ts  Text metrics, style heuristics, NLP enrichment
 │   ├── ngrams.ts        Word-pair and 3–6 word phrase counting
 │   ├── textForensics.ts Hidden-Unicode scan and selective cleanup
+│   ├── sanitize.ts      Lossless image sanitization + before/after re-scan
 │   ├── textExport.ts    Full JSON, complete TXT/CSV report, summary/phrase/NLP CSVs
 │   ├── writingAnalysis.ts POV, tics, clichés, echoes, frequency, readability
 │   ├── providers.ts     Cited provider status and cleanup-layer model
@@ -298,7 +303,7 @@ src/
 │   ├── audit.ts         Session audit trail
 │   └── types.ts         Shared TypeScript types
 └── features/
-    ├── inspector/       BinaryInspector, HashCalculator, MetadataTab, ManifestCard
+    ├── inspector/       BinaryInspector, HashCalculator, MetadataTab, SanitizePanel
     ├── provenance/      DiffView, LineageView, ProvenanceGraph, EvidencePanel
     ├── simulator/       SimulatorView (What Would Break? + Survival Matrix)
     ├── playground/      PlaygroundView (Trust Policy rules)
@@ -336,8 +341,10 @@ src/
 ### Security
 
 Dependency audits run in CI, Dependabot checks npm and GitHub Actions weekly, and
-the default path makes no network requests. See [`SECURITY.md`](SECURITY.md) for
-reporting and scope.
+`npm run security:check` rejects HTML sinks, dynamic code execution, unexpected
+network primitives, lifecycle scripts and remote top-level resources. The default
+path makes no network requests. See [`SECURITY.md`](SECURITY.md) for reporting and
+scope.
 
 ## Verification boundaries
 
@@ -352,6 +359,7 @@ Near-term work, ordered by how much it strengthens the evidence:
 - **Accessibility pass** — keyboard navigation, focus order, contrast, and screen-reader labels across the inspector and tool views.
 - **Bundle budget** — keep the C2PA WASM, wink model, and main bundle from growing silently; fail CI on unexplained size regressions.
 - **Opt-in public-URL inspection** — explicit, labeled, public URLs only; never uploads, never permission-granting, never part of the default path.
+- **PDF / Office / OpenDocument sanitization** — extend the same clean-copy + re-scan contract beyond images, with structural validation and explicit attachment handling.
 
 Writing-focused follow-ups:
 

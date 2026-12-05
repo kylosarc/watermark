@@ -322,7 +322,7 @@ export const CLEANUP_LAYERS: CleanupLayer[] = [
     name: 'Container metadata',
     method: 'Deterministic for supported fields',
     whatItDoes:
-      'Strips C2PA, EXIF, XMP, document properties and generator metadata from supported files in the Inspector / metadata tools.',
+      'Strips C2PA, EXIF, XMP and generator metadata from supported image files in the Inspector’s Sanitize & Verify tab. PDF and Office container rewriting is not implemented yet.',
     evidence:
       'Verifiable for the fields and manifests that were actually removed.',
     limitation:

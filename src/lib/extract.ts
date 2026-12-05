@@ -151,9 +151,11 @@ async function extractPptxText(file: File): Promise<ExtractedText> {
     if (htmlResult?.slides && Array.isArray(htmlResult.slides)) {
       for (const s of htmlResult.slides) {
         if (typeof s?.html === 'string') {
-          const div = document.createElement('div');
-          div.innerHTML = s.html;
-          const text = div.textContent || div.innerText || '';
+          // Parse as an inert document. This never inserts nodes into the page
+          // and avoids the innerHTML sink for untrusted PPTX-derived markup.
+          const doc = new DOMParser().parseFromString(s.html, 'text/html');
+          doc.querySelectorAll('script, style, noscript').forEach((node) => node.remove());
+          const text = doc.body?.textContent ?? '';
           if (text.trim().length > 0) slides.push(text.trim());
         }
       }

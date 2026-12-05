@@ -97,7 +97,7 @@ export function MetadataTab({ file, sha256 }: { file: File | null; sha256: strin
         {/* Sanitizer */}
         <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--color-surface-lowest)', borderRadius: 6, border: '1px solid rgba(61,73,76,0.2)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--color-on-surface)' }}>Sanitize:</span>
+            <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--color-on-surface)' }}>Filter metadata view:</span>
             <select
               value={sanitizePreset}
               onChange={(e) => setSanitizePreset(e.target.value)}
@@ -116,6 +116,10 @@ export function MetadataTab({ file, sha256 }: { file: File | null; sha256: strin
               </span>
             )}
           </div>
+          <p style={{ marginTop: 6, fontSize: 10, lineHeight: 1.45, color: 'var(--color-outline)' }}>
+            This filters the displayed metadata and the JSON export. It does not rewrite the file.
+            Use the <strong>Sanitize &amp; Verify</strong> tab to create and re-scan a cleaned copy.
+          </p>
         </div>
 
         {/* Edit field dialog */}

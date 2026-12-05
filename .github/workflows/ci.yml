@@ -34,6 +34,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Security invariants
+        run: npm run security:check
+
       - name: Test
         run: npm test
 

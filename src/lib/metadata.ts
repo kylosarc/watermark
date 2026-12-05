@@ -5,7 +5,6 @@
 
 import exifr from 'exifr';
 import piexif from 'piexifjs';
-import { removeMetadata as picscrubRemove, inspectProvenance as picscrubInspect, isFormatSupported, type SupportedFormat } from 'picscrub';
 
 // ── Types ──────────────────────────────────────────────────────
 
@@ -563,42 +562,6 @@ export async function writeJpegExif(
   const exifBytes = piexif.dump(exifObj as Record<string, Record<string, unknown>>);
   base64 = piexif.insert(exifBytes, base64);
   return new Blob([base64ToArrayBuffer(base64)], { type: 'image/jpeg' });
-}
-
-// ── Lossless metadata scrubbing via picscrub ──────────────────
-
-export interface PicscrubResult {
-  success: boolean;
-  bytesRemoved: number;
-  format: string;
-  error?: string;
-}
-
-/** Losslessly remove all metadata from an image (no re-encode) */
-export async function losslessScrub(buffer: ArrayBuffer, mimeType: string): Promise<PicscrubResult> {
-  try {
-    if (!isFormatSupported(mimeType as SupportedFormat)) {
-      return { success: false, bytesRemoved: 0, format: mimeType, error: 'Format not supported by picscrub' };
-    }
-    const result = await picscrubRemove(new Uint8Array(buffer));
-    return {
-      success: true,
-      bytesRemoved: result.originalSize - result.cleanedSize,
-      format: result.format,
-    };
-  } catch (err) {
-    return { success: false, bytesRemoved: 0, format: mimeType, error: err instanceof Error ? err.message : 'Unknown error' };
-  }
-}
-
-/** Inspect what provenance/metadata exists without removing it */
-export async function inspectProvenance(buffer: ArrayBuffer, mimeType: string) {
-  try {
-    if (!isFormatSupported(mimeType as SupportedFormat)) return null;
-    return await picscrubInspect(new Uint8Array(buffer));
-  } catch {
-    return null;
-  }
 }
 
 // ── Base64 helpers ────────────────────────────────────────────
