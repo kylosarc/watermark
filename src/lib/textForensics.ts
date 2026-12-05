@@ -388,6 +388,15 @@ export interface HiddenScanResult {
   nonAsciiCharacters: number;
 }
 
+export interface HiddenChange {
+  /** UTF-16 offset in the source string. */
+  index: number;
+  category: HiddenCategoryId;
+  kind: 'removed' | 'replaced';
+  before: string;
+  after: string;
+}
+
 export interface HiddenCleanResult {
   text: string;
   removed: Record<HiddenCategoryId, number>;
@@ -395,10 +404,50 @@ export interface HiddenCleanResult {
   totalChanged: number;
   before: HiddenScanResult;
   after: HiddenScanResult;
+  changes: HiddenChange[];
+  changesTruncated: boolean;
+}
+
+export type CleanPresetId = 'safe' | 'strict' | 'maximum';
+
+export const CLEAN_PRESET_DEFS: { id: CleanPresetId; label: string; description: string }[] = [
+  {
+    id: 'safe',
+    label: 'Safe',
+    description: 'Remove zero-width, invisible format, tag and noncharacter payloads. Keep bidi, spaces, controls and variation selectors.',
+  },
+  {
+    id: 'strict',
+    label: 'Strict',
+    description: 'Also normalize look-alike spaces and remove bidi controls and non-printing controls.',
+  },
+  {
+    id: 'maximum',
+    label: 'Maximum',
+    description: 'Every built-in category, including variation selectors. Review RTL and emoji text before using it.',
+  },
+];
+
+export function cleanPresetOptions(preset: CleanPresetId): Record<HiddenCategoryId, boolean> {
+  if (preset === 'maximum') {
+    const all = {} as Record<HiddenCategoryId, boolean>;
+    for (const def of HIDDEN_CATEGORY_DEFS) all[def.id] = true;
+    return all;
+  }
+  if (preset === 'safe') {
+    return {
+      ...defaultHiddenCleanOptions(),
+      'unusual-space': false,
+      'bidi-control': false,
+      'control-char': false,
+    };
+  }
+  return defaultHiddenCleanOptions();
 }
 
 const MAX_OCCURRENCES = 500;
 const MAX_CONTEXTS = 3;
+const MAX_REPORTED_CHANGES = 4096;
 
 function visibleContext(text: string, targetIndex: number, targetWidth: number): string {
   const start = Math.max(0, targetIndex - 28);
@@ -562,6 +611,7 @@ export function cleanHiddenCharacters(
   const categories = { ...defaultHiddenCleanOptions(), ...enabled };
   const removed = emptyHiddenCategoryCounts();
   const replaced = emptyHiddenCategoryCounts();
+  const changes: HiddenChange[] = [];
   let output = '';
   let totalChanged = 0;
 
@@ -571,13 +621,25 @@ export function cleanHiddenCharacters(
     const category = classify(codePoint);
 
     if (category && categories[category]) {
+      const replacement = category === 'unusual-space'
+        ? (codePoint === 0x2028 || codePoint === 0x2029 ? '\n' : ' ')
+        : '';
       if (category === 'unusual-space') {
-        output += codePoint === 0x2028 || codePoint === 0x2029 ? '\n' : ' ';
         replaced[category] += 1;
       } else {
         removed[category] += 1;
       }
       totalChanged += 1;
+      if (changes.length < MAX_REPORTED_CHANGES) {
+        changes.push({
+          index,
+          category,
+          kind: replacement ? 'replaced' : 'removed',
+          before: String.fromCodePoint(codePoint),
+          after: replacement,
+        });
+      }
+      output += replacement;
     } else {
       output += String.fromCodePoint(codePoint);
     }
@@ -591,5 +653,7 @@ export function cleanHiddenCharacters(
     totalChanged,
     before: scanHiddenCharacters(text),
     after: scanHiddenCharacters(output),
+    changes,
+    changesTruncated: totalChanged > changes.length,
   };
 }

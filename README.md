@@ -145,7 +145,7 @@ The project rule is simple: **everything should be falsifiable**. If a result ca
 * Inspect C2PA soft-binding information
 * Identify C2PA AI-generation source-type assertions
 * Compare watermark/provenance survival across transformations
-* Scan text for hidden Unicode with exact code points, positions, and selective cleanup
+* Scan text for hidden Unicode with exact code points, positions, Safe/Strict/Maximum presets, and a per-codepoint change ledger
 * Count word pairs and repeated 3–5 word phrases within sentence boundaries
 * Show which provider watermarks can actually be verified, with cited sources
 
@@ -289,7 +289,7 @@ src/
 │   ├── transform.ts     Text stripping, PII redaction, unsloping, homoglyphs
 │   ├── textAnalysis.ts  Text metrics, style heuristics, NLP enrichment
 │   ├── ngrams.ts        Word-pair and 3–6 word phrase counting
-│   ├── textForensics.ts Hidden-Unicode scan and selective cleanup
+│   ├── textForensics.ts Hidden-Unicode scan, presets and change ledger
 │   ├── sanitize.ts      Lossless image sanitization + before/after re-scan
 │   ├── textExport.ts    Full JSON, complete TXT/CSV report, summary/phrase/NLP CSVs
 │   ├── writingAnalysis.ts POV, tics, clichés, echoes, frequency, readability

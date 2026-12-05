@@ -14,18 +14,31 @@ import {
 } from 'lucide-react';
 import type { TextItem } from '../../lib/textAnalysis';
 import {
+  CLEAN_PRESET_DEFS,
   HIDDEN_CATEGORY_DEFS,
   cleanHiddenCharacters,
+  cleanPresetOptions,
   defaultHiddenCleanOptions,
+  formatCodePoint,
+  hiddenCategoryLabel,
   scanHiddenCharacters,
   type HiddenCategoryId,
 } from '../../lib/textForensics';
+import './UnicodePanel.css';
 import {
   CLEANUP_LAYERS,
   CLEANUP_SOURCES,
   RESIDUAL_RISKS,
 } from '../../lib/providers';
 import { sha256Hex } from '../../lib/file';
+
+function displayChange(value: string): string {
+  if (!value) return '∅';
+  if (value === ' ') return 'SPACE · U+0020';
+  if (value === '\n') return 'LF · U+000A';
+  const codePoint = value.codePointAt(0);
+  return codePoint === undefined ? '∅' : formatCodePoint(codePoint);
+}
 
 export function UnicodeDetailPanel({
   item,
@@ -186,6 +199,17 @@ export function UnicodeDetailPanel({
               <p>Only ticked categories are changed. Unusual spaces become ordinary spaces.</p>
             </div>
             <div className="uni-category-actions">
+              {CLEAN_PRESET_DEFS.map((preset) => (
+                <button
+                  key={preset.id}
+                  className="action-tactile button-ghost"
+                  type="button"
+                  title={preset.description}
+                  onClick={() => setEnabled(cleanPresetOptions(preset.id))}
+                >
+                  {preset.label}
+                </button>
+              ))}
               <button
                 className="action-tactile button-ghost"
                 type="button"
@@ -349,6 +373,7 @@ export function UnicodeDetailPanel({
         </div>
 
         {cleanResult.totalChanged > 0 && (
+          <>
           <div className="uni-clean-grid">
             <div className="uni-clean-stat">
               <span>Before</span>
@@ -375,6 +400,47 @@ export function UnicodeDetailPanel({
               </strong>
             </div>
           </div>
+
+          <details className="uni-ledger" open>
+            <summary>
+              Change ledger <span>{cleanResult.totalChanged}</span>
+            </summary>
+            <p>
+              Source index is the UTF-16 offset in the original text. The ledger is capped at
+              4,096 entries; the cleaned text itself is complete.
+            </p>
+            <div className="uni-ledger-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Source index</th>
+                    <th>Before</th>
+                    <th>After</th>
+                    <th>Operation</th>
+                    <th>Category</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cleanResult.changes.slice(0, 200).map((change, index) => (
+                    <tr key={`${change.index}-${index}`}>
+                      <td><code>{change.index}</code></td>
+                      <td><code>{displayChange(change.before)}</code></td>
+                      <td><code>{displayChange(change.after)}</code></td>
+                      <td>{change.kind}</td>
+                      <td>{hiddenCategoryLabel(change.category)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <span className="uni-ledger-note">
+              {cleanResult.totalChanged > 200
+                ? `Showing the first 200 of ${cleanResult.totalChanged} change(s).`
+                : `Showing all ${cleanResult.totalChanged} change(s).`}
+              {cleanResult.changesTruncated ? ' Ledger capped at 4,096 entries.' : ''}
+            </span>
+          </details>
+          </>
         )}
       </div>
 

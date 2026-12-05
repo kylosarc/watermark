@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   cleanHiddenCharacters,
+  cleanPresetOptions,
   defaultHiddenCleanOptions,
   formatCodePoint,
   scanHiddenCharacters,
@@ -50,6 +51,11 @@ describe('cleanHiddenCharacters', () => {
     expect(result.replaced['unusual-space']).toBe(1);
     expect(result.before.totalSignals).toBe(2);
     expect(result.after.totalSignals).toBe(0);
+    expect(result.changes).toEqual([
+      { index: 1, category: 'zero-width', kind: 'removed', before: '\u200B', after: '' },
+      { index: 3, category: 'unusual-space', kind: 'replaced', before: '\u00A0', after: ' ' },
+    ]);
+    expect(result.changesTruncated).toBe(false);
   });
 
   it('respects disabled categories', () => {
@@ -66,5 +72,26 @@ describe('cleanHiddenCharacters', () => {
 
     expect(options['variation-selector']).toBe(false);
     expect(result.text).toBe('a\uFE0Fb');
+  });
+
+  it('offers safe, strict and maximum presets with different scopes', () => {
+    const safe = cleanPresetOptions('safe');
+    const strict = cleanPresetOptions('strict');
+    const maximum = cleanPresetOptions('maximum');
+
+    expect(safe['zero-width']).toBe(true);
+    expect(safe['bidi-control']).toBe(false);
+    expect(safe['unusual-space']).toBe(false);
+    expect(strict['bidi-control']).toBe(true);
+    expect(strict['variation-selector']).toBe(false);
+    expect(maximum['variation-selector']).toBe(true);
+  });
+
+  it('keeps unusual spaces in safe mode but normalizes them in strict mode', () => {
+    const safe = cleanHiddenCharacters('a\u00A0b', cleanPresetOptions('safe'));
+    const strict = cleanHiddenCharacters('a\u00A0b', cleanPresetOptions('strict'));
+
+    expect(safe.text).toBe('a\u00A0b');
+    expect(strict.text).toBe('a b');
   });
 });
