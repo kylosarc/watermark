@@ -7760,6 +7760,7 @@ pre {
 .writing-search input {
   flex: 1;
   min-width: 0;
+  padding: 3px 0;
   border: none;
   outline: none;
   background: transparent;
@@ -7964,6 +7965,173 @@ pre {
   white-space: nowrap;
 }
 
+/* Clickable summary cards and full-detail modal */
+
+.writing-stat-button,
+.writing-hit-button,
+.writing-echo-button,
+.writing-figurative-button {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.writing-stat-button {
+  align-items: flex-start;
+}
+
+.writing-stat-button:hover,
+.writing-hit-button:hover,
+.writing-echo-button:hover,
+.writing-figurative-button:hover {
+  border-color: rgba(76, 215, 246, 0.45);
+  background: rgba(76, 215, 246, 0.04);
+}
+
+.writing-stat-more {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+  font-style: normal;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-primary);
+}
+
+.writing-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-primary);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.writing-link:hover {
+  text-decoration: underline;
+}
+
+.writing-modal {
+  max-width: 860px;
+}
+
+.writing-modal-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+}
+
+.writing-modal-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: var(--color-surface-lowest);
+  border: 1px solid rgba(61, 73, 76, 0.25);
+  border-radius: 6px;
+}
+
+.writing-modal-stat span {
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-outline);
+}
+
+.writing-modal-stat strong {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-on-surface);
+}
+
+.writing-modal-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.writing-modal-toolbar .writing-link {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border: 1px solid rgba(76, 215, 246, 0.35);
+  border-radius: 5px;
+  background: rgba(76, 215, 246, 0.06);
+}
+
+.writing-modal-toolbar .writing-link:hover {
+  text-decoration: none;
+  background: rgba(76, 215, 246, 0.12);
+}
+
+.writing-modal-count {
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  color: var(--color-outline);
+}
+
+.writing-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.writing-modal:focus {
+  outline: none;
+}
+
+.writing-modal-match {
+  padding: 8px 10px;
+  background: var(--color-surface-lowest);
+  border: 1px solid rgba(61, 73, 76, 0.25);
+  border-radius: 5px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
+}
+
+.writing-modal-match-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.writing-modal-match-line {
+  font-family: var(--font-mono);
+  font-size: 0.5625rem;
+  color: var(--color-outline);
+}
+
+.writing-modal-match-term {
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  color: var(--color-primary);
+}
+
+.writing-modal-match p {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--color-on-surface-dim);
+}
+
+.writing-modal-table {
+  max-height: 46vh;
+}
+
 .writing-rhythm {
   display: flex;
   flex-direction: column;
@@ -8069,5 +8237,14 @@ pre {
 
   .writing-table {
     min-width: 520px;
+  }
+
+  .writing-modal {
+    max-height: 94vh;
+  }
+
+  .writing-modal-list,
+  .writing-modal-table {
+    max-height: 52vh;
   }
 }

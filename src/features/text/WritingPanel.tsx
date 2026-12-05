@@ -1,13 +1,24 @@
-import { useMemo, useState } from 'react';
-import { Info, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy, Info, Search, X } from 'lucide-react';
 import type { TextItem } from '../../lib/textAnalysis';
 import {
   analyzeWriting,
+  collectMetricDetail,
   suggestSynonyms,
+  type MetricDetail,
+  type MetricMatch,
   type PovChoice,
   type PovId,
   type WritingHit,
 } from '../../lib/writingAnalysis';
+
+/** Rows rendered at a time in a metric modal; "Show all" removes the cap. */
+const PAGE_SIZE = 200;
+
+interface ActiveMetric {
+  key: string;
+  returnFocus?: HTMLElement | null;
+}
 
 const POV_LABELS: Record<PovId, string> = {
   first: 'First person',
@@ -33,6 +44,10 @@ export function WritingPanel({
 }) {
   const [includeStopWords, setIncludeStopWords] = useState(false);
   const [wordQuery, setWordQuery] = useState('');
+  const [activeMetric, setActiveMetric] = useState<ActiveMetric | null>(null);
+
+  const openMetric = (key: string) =>
+    setActiveMetric({ key, returnFocus: document.activeElement as HTMLElement | null });
 
   const analysis = useMemo(
     () => analyzeWriting(item.content, {
@@ -68,14 +83,15 @@ export function WritingPanel({
       </div>
 
       <div className="writing-stats">
-        <WritingStat label="POV" value={POV_LABELS[analysis.pov.detected]} />
-        <WritingStat label="POV anomalies" value={analysis.pov.anomalies.length} tone={analysis.pov.anomalies.length > 0 ? 'warning' : 'ok'} />
-        <WritingStat label="Word echoes" value={echoPairs} tone={echoPairs > 0 ? 'warning' : 'ok'} />
-        <WritingStat label="Clichés" value={clicheCount} tone={clicheCount > 0 ? 'warning' : 'ok'} />
-        <WritingStat label="Similes" value={analysis.similes.count} />
-        <WritingStat label="Metaphor candidates" value={analysis.metaphors.count} />
-        <WritingStat label="Adverbs" value={`${analysis.adverbs.per1000.toFixed(1)}/1k`} />
-        <WritingStat label="Dialogue" value={`${dialoguePercent}%`} />
+        <WritingStat label="POV" value={POV_LABELS[analysis.pov.detected]} onClick={() => openMetric('pov')} />
+        <WritingStat label="POV anomalies" value={analysis.pov.anomalies.length} tone={analysis.pov.anomalies.length > 0 ? 'warning' : 'ok'} onClick={() => openMetric('pov-anomalies')} />
+        <WritingStat label="Word echoes" value={echoPairs} tone={echoPairs > 0 ? 'warning' : 'ok'} onClick={() => openMetric('word-echoes')} />
+        <WritingStat label="Not X. Y." value={analysis.notXY.strong} tone={analysis.notXY.strong > 0 ? 'warning' : 'ok'} onClick={() => openMetric('not-xy')} />
+        <WritingStat label="Clichés" value={clicheCount} tone={clicheCount > 0 ? 'warning' : 'ok'} onClick={() => openMetric('cliches')} />
+        <WritingStat label="Similes" value={analysis.similes.count} onClick={() => openMetric('similes')} />
+        <WritingStat label="Metaphor candidates" value={analysis.metaphors.count} onClick={() => openMetric('metaphors')} />
+        <WritingStat label="Adverbs" value={`${analysis.adverbs.per1000.toFixed(1)}/1k`} onClick={() => openMetric('adverbs')} />
+        <WritingStat label="Dialogue" value={`${dialoguePercent}%`} onClick={() => openMetric('dialogue')} />
       </div>
 
       {/* POV */}
@@ -124,7 +140,7 @@ export function WritingPanel({
           </p>
         ) : (
           <div className="writing-anomalies">
-            {analysis.pov.anomalies.map((anomaly) => (
+            {analysis.pov.anomalies.slice(0, 10).map((anomaly) => (
               <div className="writing-anomaly" key={`${anomaly.sentenceIndex}-${anomaly.text}`}>
                 <div className="writing-anomaly-meta">
                   <span>Sentence {anomaly.sentenceIndex}</span>
@@ -134,6 +150,11 @@ export function WritingPanel({
                 <p>{anomaly.text}</p>
               </div>
             ))}
+            {analysis.pov.anomalies.length > 10 && (
+              <button type="button" className="writing-link" onClick={() => openMetric('pov-anomalies')}>
+                View all {analysis.pov.anomalies.length} anomalies
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -146,9 +167,12 @@ export function WritingPanel({
             <p>
               {analysis.uniqueWords.toLocaleString()} unique words ·{' '}
               {analysis.uniqueContentWords.toLocaleString()} content words.
-              The complete export includes every entry.
+              The table shows the first 200 rows.
             </p>
           </div>
+          <button type="button" className="writing-link" onClick={() => openMetric('frequency')}>
+            View all {analysis.uniqueWords.toLocaleString()}
+          </button>
         </div>
 
         <div className="writing-frequency-controls">
@@ -228,9 +252,108 @@ export function WritingPanel({
           <p className="writing-empty">No matches from the built-in tic lists.</p>
         ) : (
           <div className="writing-hit-grid">
-            {analysis.tics.map((entry) => <WritingHitCard key={entry.key} hit={entry} />)}
+            {analysis.tics.map((entry) => (
+              <WritingHitCard key={entry.key} hit={entry} onOpen={() => openMetric(entry.key)} />
+            ))}
           </div>
         )}
+        <p className="writing-footnote">
+          “Not X. Y.” shapes: {analysis.notXY.byShape['sentence-initial']} sentence-initial,{' '}
+          {analysis.notXY.byShape['it-is-not']} it-is-not,{' '}
+          {analysis.notXY.byShape['not-but']} not-but,{' '}
+          {analysis.notXY.byShape['not-dash']} dash,{' '}
+          {analysis.notXY.byShape['not-semicolon']} semicolon,{' '}
+          {analysis.notXY.byShape['not-after-comma']} comma-not.
+          {analysis.notXY.suppressed > 0
+            ? ` ${analysis.notXY.suppressed} candidate${analysis.notXY.suppressed === 1 ? '' : 's'} suppressed as idioms.`
+            : ' Common idioms such as “not only” and “whether or not” are excluded.'}
+        </p>
+      </section>
+
+      {/* Constructions */}
+      <section className="writing-section">
+        <div className="writing-section-head">
+          <div>
+            <h3>Constructions &amp; frames</h3>
+            <p>Abstraction, gloss and sentence-frame habits. Inspect the examples; the counts are prompts.</p>
+          </div>
+        </div>
+        {analysis.constructions.length === 0 ? (
+          <p className="writing-empty">No matches from the construction list.</p>
+        ) : (
+          <div className="writing-hit-grid">
+            {analysis.constructions.map((entry) => (
+              <WritingHitCard key={entry.key} hit={entry} onOpen={() => openMetric(entry.key)} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Concepts */}
+      <section className="writing-section">
+        <div className="writing-section-head">
+          <div>
+            <h3>Object &amp; concept proximity</h3>
+            <p>
+              Approximate families, per-chapter density, and co-occurrence within{' '}
+              {analysis.concepts.window} words. Edit the family map to fit the book.
+            </p>
+          </div>
+        </div>
+        {analysis.concepts.families.length === 0 ? (
+          <p className="writing-empty">No concept families matched.</p>
+        ) : (
+          <>
+            <div className="writing-table-wrap">
+              <table className="writing-table">
+                <thead>
+                  <tr>
+                    <th>Family</th>
+                    <th>Count</th>
+                    <th>Per 1k</th>
+                    <th>Chapters</th>
+                    <th>Max gap</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {analysis.concepts.families.slice(0, 12).map((family) => (
+                    <tr key={family.id}>
+                      <td>{family.label}</td>
+                      <td>{family.count}</td>
+                      <td>{family.per1000.toFixed(1)}</td>
+                      <td>{family.chapters.length}</td>
+                      <td>{family.maxGapWords}w</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <h4>Closest pairs</h4>
+            <div className="writing-table-wrap">
+              <table className="writing-table">
+                <thead>
+                  <tr>
+                    <th>Pair</th>
+                    <th>Together</th>
+                    <th>Avg. distance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {analysis.concepts.pairs.slice(0, 10).map((pair) => (
+                    <tr key={`${pair.a}-${pair.b}`}>
+                      <td>{pair.aLabel} + {pair.bLabel}</td>
+                      <td>{pair.count}</td>
+                      <td>{pair.averageDistance.toFixed(0)}w</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+        <p className="writing-footnote">
+          Concept families are approximate. A word belongs to the first family that lists it.
+        </p>
       </section>
 
       {/* Dialogue */}
@@ -242,14 +365,14 @@ export function WritingPanel({
           </div>
         </div>
         <div className="writing-dialogue-stats">
-          <WritingStat label="Dialogue share" value={`${dialoguePercent}%`} />
-          <WritingStat label="Dialogue segments" value={analysis.dialogue.segments} />
+          <WritingStat label="Dialogue share" value={`${dialoguePercent}%`} onClick={() => openMetric('dialogue')} />
+          <WritingStat label="Dialogue segments" value={analysis.dialogue.segments} onClick={() => openMetric('dialogue')} />
           <WritingStat label="“said”" value={analysis.dialogue.said} />
-          <WritingStat label="Said-bookisms" value={analysis.dialogue.saidBookisms.count} tone={analysis.dialogue.saidBookisms.count > 0 ? 'warning' : 'ok'} />
-          <WritingStat label="Adverb tags" value={analysis.dialogue.adverbTags.count} tone={analysis.dialogue.adverbTags.count > 0 ? 'warning' : 'ok'} />
+          <WritingStat label="Said-bookisms" value={analysis.dialogue.saidBookisms.count} tone={analysis.dialogue.saidBookisms.count > 0 ? 'warning' : 'ok'} onClick={() => openMetric('said-bookisms')} />
+          <WritingStat label="Adverb tags" value={analysis.dialogue.adverbTags.count} tone={analysis.dialogue.adverbTags.count > 0 ? 'warning' : 'ok'} onClick={() => openMetric('adverb-tags')} />
         </div>
-        {analysis.dialogue.saidBookisms.count > 0 && <WritingHitCard hit={analysis.dialogue.saidBookisms} />}
-        {analysis.dialogue.adverbTags.count > 0 && <WritingHitCard hit={analysis.dialogue.adverbTags} />}
+        {analysis.dialogue.saidBookisms.count > 0 && <WritingHitCard hit={analysis.dialogue.saidBookisms} onOpen={() => openMetric('said-bookisms')} />}
+        {analysis.dialogue.adverbTags.count > 0 && <WritingHitCard hit={analysis.dialogue.adverbTags} onOpen={() => openMetric('adverb-tags')} />}
       </section>
 
       {/* Clichés */}
@@ -263,7 +386,7 @@ export function WritingPanel({
         {analysis.cliches.length === 0 ? (
           <p className="writing-empty">No clichés from the built-in list.</p>
         ) : (
-          <WritingHitCard hit={analysis.cliches[0]} />
+          <WritingHitCard hit={analysis.cliches[0]} onOpen={() => openMetric('cliches')} />
         )}
       </section>
 
@@ -276,20 +399,20 @@ export function WritingPanel({
           </div>
         </div>
         <div className="writing-figurative-grid">
-          <div className="writing-figurative-card">
+          <button type="button" className="writing-figurative-card writing-figurative-button" onClick={() => openMetric('similes')}>
             <div className="writing-figurative-head">
               <strong>Similes</strong>
-              <span>{analysis.similes.count}</span>
+              <span>{analysis.similes.count} · view all</span>
             </div>
             <WritingExamples examples={analysis.similes.examples} empty="No simile candidates found." />
-          </div>
-          <div className="writing-figurative-card">
+          </button>
+          <button type="button" className="writing-figurative-card writing-figurative-button" onClick={() => openMetric('metaphors')}>
             <div className="writing-figurative-head">
               <strong>Metaphor candidates</strong>
-              <span>{analysis.metaphors.count}</span>
+              <span>{analysis.metaphors.count} · view all</span>
             </div>
             <WritingExamples examples={analysis.metaphors.examples} empty="No metaphor candidates found." />
-          </div>
+          </button>
         </div>
       </section>
 
@@ -306,10 +429,15 @@ export function WritingPanel({
         ) : (
           <div className="writing-echo-list">
             {analysis.echoes.slice(0, 12).map((echo) => (
-              <div className="writing-echo" key={echo.word}>
+              <button
+                type="button"
+                className="writing-echo writing-echo-button"
+                key={echo.word}
+                onClick={() => openMetric(`echo:${echo.word}`)}
+              >
                 <div className="writing-echo-head">
                   <strong>{echo.word}</strong>
-                  <span>{echo.count} close repeat{echo.count === 1 ? '' : 's'}</span>
+                  <span>{echo.count} close repeat{echo.count === 1 ? '' : 's'} · view all</span>
                 </div>
                 <div className="writing-echo-examples">
                   {echo.examples.map((example, index) => (
@@ -320,7 +448,7 @@ export function WritingPanel({
                     </p>
                   ))}
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -408,6 +536,14 @@ export function WritingPanel({
           {analysis.notes.map((note) => <p key={note}>{note}</p>)}
         </div>
       </div>
+
+      {activeMetric && (
+        <MetricModal
+          item={item}
+          metric={activeMetric}
+          onClose={() => setActiveMetric(null)}
+        />
+      )}
     </div>
   );
 }
@@ -416,25 +552,43 @@ function WritingStat({
   label,
   value,
   tone = 'neutral',
+  onClick,
 }: {
   label: string;
   value: string | number;
   tone?: 'neutral' | 'ok' | 'warning';
+  onClick?: () => void;
 }) {
-  return (
-    <div className={`writing-stat ${tone}`}>
+  const content = (
+    <>
       <span>{label}</span>
       <strong>{value}</strong>
-    </div>
+      {onClick && <em className="writing-stat-more">View all</em>}
+    </>
   );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className={`writing-stat ${tone} writing-stat-button`}
+        onClick={onClick}
+        title={`Open the full ${label.toLowerCase()} list`}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return <div className={`writing-stat ${tone}`}>{content}</div>;
 }
 
-function WritingHitCard({ hit }: { hit: WritingHit }) {
-  return (
-    <div className="writing-hit">
+function WritingHitCard({ hit, onOpen }: { hit: WritingHit; onOpen?: () => void }) {
+  const content = (
+    <>
       <div className="writing-hit-head">
         <strong>{hit.label}</strong>
-        <span>{hit.count}</span>
+        <span>{hit.count}{onOpen ? ' · view all' : ''}</span>
       </div>
       {hit.examples.length > 0 && (
         <div className="writing-hit-examples">
@@ -443,8 +597,23 @@ function WritingHitCard({ hit }: { hit: WritingHit }) {
           ))}
         </div>
       )}
-    </div>
+    </>
   );
+
+  if (onOpen) {
+    return (
+      <button
+        type="button"
+        className="writing-hit writing-hit-button"
+        onClick={onOpen}
+        title={`Open all ${hit.count} matches`}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return <div className="writing-hit">{content}</div>;
 }
 
 function WritingExamples({ examples, empty }: { examples: string[]; empty: string }) {
@@ -454,6 +623,222 @@ function WritingExamples({ examples, empty }: { examples: string[]; empty: strin
       {examples.slice(0, 4).map((example, index) => (
         <p key={index}>{example}</p>
       ))}
+    </div>
+  );
+}
+
+function MetricModal({
+  item,
+  metric,
+  onClose,
+}: {
+  item: TextItem;
+  metric: ActiveMetric;
+  onClose: () => void;
+}) {
+  const detail: MetricDetail | null = useMemo(
+    () =>
+      collectMetricDetail(item.content, metric.key, {
+        pov: item.writingPov ?? 'auto',
+        ignoreDialogue: item.writingIgnoreDialogue !== false,
+      }),
+    [item.content, item.writingPov, item.writingIgnoreDialogue, metric.key],
+  );
+  const [query, setQuery] = useState('');
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'done' | 'failed'>('idle');
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const previouslyFocused =
+      metric.returnFocus ?? (document.activeElement as HTMLElement | null);
+    dialogRef.current?.focus();
+    return () => previouslyFocused?.focus();
+  }, [metric.returnFocus]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => setLimit(PAGE_SIZE), [query]);
+
+  if (!detail) return null;
+
+  const q = query.trim().toLowerCase();
+  const matches: MetricMatch[] = q
+    ? detail.matches.filter((match) =>
+        `${match.term} ${match.text}`.toLowerCase().includes(q),
+      )
+    : detail.matches;
+  const rows = detail.table
+    ? q
+      ? detail.table.rows.filter((row) =>
+          row.some((cell) => String(cell).toLowerCase().includes(q)),
+        )
+      : detail.table.rows
+    : [];
+  const total = detail.table ? detail.table.rows.length : detail.matches.length;
+  const shown = detail.table ? rows.length : matches.length;
+  const visibleMatches = matches.slice(0, limit);
+  const visibleRows = rows.slice(0, limit);
+  const hidden = Math.max(0, shown - limit);
+
+  // Copy always uses the full filtered set, even when only a page is on screen.
+  const copy = async () => {
+    const lines = detail.table
+      ? [
+          detail.label,
+          detail.table.columns.join('\t'),
+          ...rows.map((row) => row.join('\t')),
+        ]
+      : [
+          detail.label,
+          ...matches.map((match) => `L${match.line}\t${match.term}\t${match.text}`),
+        ];
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopyStatus('done');
+    } catch {
+      setCopyStatus('failed');
+    }
+    window.setTimeout(() => setCopyStatus('idle'), 1800);
+  };
+
+  return (
+    <div
+      className="txt-export-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="txt-export-dialog writing-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={detail.label}
+        ref={dialogRef}
+        tabIndex={-1}
+      >
+        <div className="txt-export-head">
+          <div>
+            <h2>{detail.label}</h2>
+            <p>{detail.why}</p>
+          </div>
+          <button type="button" className="txt-export-close" onClick={onClose} aria-label="Close">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="writing-modal-stats">
+          {detail.stats.map((stat) => (
+            <div className="writing-modal-stat" key={stat.label}>
+              <span>{stat.label}</span>
+              <strong>{stat.value}</strong>
+            </div>
+          ))}
+        </div>
+
+        <div className="writing-modal-toolbar">
+          <label className="writing-search">
+            <Search size={14} />
+            <input
+              type="search"
+              placeholder={detail.table ? 'Filter rows...' : 'Filter matches...'}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <span className="writing-modal-count">
+            {shown.toLocaleString()} of {total.toLocaleString()}
+          </span>
+          <button
+            type="button"
+            className="writing-link"
+            onClick={copy}
+            title="Copy the full filtered list as tab-separated text"
+          >
+            {copyStatus === 'done' ? (
+              <>
+                <Check size={14} /> Copied
+              </>
+            ) : copyStatus === 'failed' ? (
+              <>
+                <Copy size={14} /> Copy failed
+              </>
+            ) : (
+              <>
+                <Copy size={14} /> {q ? `Copy ${shown.toLocaleString()} shown` : 'Copy all'}
+              </>
+            )}
+          </button>
+          {hidden > 0 && (
+            <>
+              <button
+                type="button"
+                className="writing-link"
+                onClick={() => setLimit((current) => current + PAGE_SIZE)}
+              >
+                Show {Math.min(PAGE_SIZE, hidden).toLocaleString()} more
+              </button>
+              <button type="button" className="writing-link" onClick={() => setLimit(shown)}>
+                Show all {shown.toLocaleString()}
+              </button>
+            </>
+          )}
+        </div>
+
+        {detail.table ? (
+          <div className="writing-table-wrap writing-modal-table">
+            <table className="writing-table">
+              <thead>
+                <tr>
+                  {detail.table.columns.map((column) => (
+                    <th key={column}>{column}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map((row, index) => (
+                  <tr key={index}>
+                    {row.map((cell, cellIndex) => (
+                      <td key={cellIndex}>{cell}</td>
+                    ))}
+                  </tr>
+                ))}
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={detail.table.columns.length} className="writing-muted">
+                      No rows match this filter.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="writing-modal-list">
+            {visibleMatches.map((match, index) => (
+              <div className="writing-modal-match" key={`${match.index}-${index}`}>
+                <div className="writing-modal-match-meta">
+                  <span className="writing-modal-match-line">L{match.line}</span>
+                  <span className="writing-modal-match-term">{match.term}</span>
+                </div>
+                <p>{match.text}</p>
+              </div>
+            ))}
+            {matches.length === 0 && (
+              <p className="writing-empty">
+                {q ? 'No matches for this filter.' : 'No matches for this metric.'}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

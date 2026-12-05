@@ -6,6 +6,7 @@
  * figurative-language candidates all need a human reader's judgement.
  */
 import { STOP_WORDS } from './stopwords';
+import { analyzeConcepts, type ConceptReport } from './conceptAnalysis';
 
 export type PovChoice = 'auto' | 'first' | 'second' | 'third';
 export type PovId = 'first' | 'second' | 'third' | 'mixed' | 'none';
@@ -29,11 +30,57 @@ export interface WritingHit {
   examples: string[];
 }
 
+export interface MetricMatch {
+  index: number;
+  line: number;
+  term: string;
+  text: string;
+  sentenceIndex?: number;
+}
+
+export interface MetricDetail {
+  key: string;
+  label: string;
+  why: string;
+  count: number;
+  stats: { label: string; value: string | number }[];
+  matches: MetricMatch[];
+  table?: { columns: string[]; rows: (string | number)[][] };
+}
+
+export type NotXYShape =
+  | 'sentence-initial'
+  | 'it-is-not'
+  | 'not-but'
+  | 'not-dash'
+  | 'not-semicolon'
+  | 'not-after-comma';
+
+export interface NotXYMatch {
+  index: number;
+  sentence: string;
+  shape: NotXYShape;
+  term: string;
+  suppressed: boolean;
+}
+
+export interface NotXYReport {
+  total: number;
+  strong: number;
+  suppressed: number;
+  byShape: Record<NotXYShape, number>;
+  examples: string[];
+  suppressedExamples: string[];
+  matches: NotXYMatch[];
+}
+
 export interface PovAnomaly {
   sentenceIndex: number;
   expected: PovId;
   found: PovId[];
   text: string;
+  start: number;
+  end: number;
 }
 
 export interface PovReport {
@@ -68,7 +115,13 @@ export interface SentenceRhythm {
 export interface EchoHit {
   word: string;
   count: number;
-  examples: { first: string; second: string; gap: number }[];
+  examples: {
+    first: string;
+    second: string;
+    gap: number;
+    firstIndex: number;
+    secondIndex: number;
+  }[];
 }
 
 export interface WritingAnalysis {
@@ -92,6 +145,9 @@ export interface WritingAnalysis {
   adverbs: { total: number; per1000: number; top: FrequencyEntry[] };
   nominalizations: { total: number; per1000: number; top: FrequencyEntry[] };
   tics: WritingHit[];
+  notXY: NotXYReport;
+  constructions: WritingHit[];
+  concepts: ConceptReport;
   cliches: WritingHit[];
   similes: { count: number; examples: string[] };
   metaphors: { count: number; examples: string[] };
@@ -246,7 +302,13 @@ function frequencyEntries(tokens: Token[], total: number, contentOnly: boolean):
 
 const ECHO_WINDOW = 75;
 
-function findEchoes(text: string, tokens: Token[]): EchoHit[] {
+function findEchoes(
+  text: string,
+  tokens: Token[],
+  options: { maxEchoes?: number; maxExamples?: number } = {},
+): EchoHit[] {
+  const maxEchoes = options.maxEchoes ?? 30;
+  const maxExamples = options.maxExamples ?? 3;
   const positions = new Map<string, Token[]>();
   for (const token of tokens) {
     if (token.word.length < 4 || STOP_WORDS.has(token.word)) continue;
@@ -266,18 +328,22 @@ function findEchoes(text: string, tokens: Token[]): EchoHit[] {
       const gap = indexDifference(tokens, previous, current);
       if (gap <= 0 || gap > ECHO_WINDOW) continue;
       count += 1;
-      if (examples.length < 3) {
+      if (examples.length < maxExamples) {
         examples.push({
           first: snippet(text, previous.index, 36),
           second: snippet(text, current.index, 36),
           gap,
+          firstIndex: previous.index,
+          secondIndex: current.index,
         });
       }
     }
     if (count > 0) echoes.push({ word, count, examples });
   }
 
-  return echoes.sort((a, b) => b.count - a.count || a.word.localeCompare(b.word)).slice(0, 30);
+  return echoes
+    .sort((a, b) => b.count - a.count || a.word.localeCompare(b.word))
+    .slice(0, maxEchoes);
 }
 
 function indexDifference(tokens: Token[], a: Token, b: Token): number {
@@ -369,6 +435,8 @@ function analyzePov(
           expected,
           found: [...found],
           text: sentence.text.length > 220 ? `${sentence.text.slice(0, 217)}…` : sentence.text,
+          start: sentence.start,
+          end: sentence.end,
         });
       }
     });
@@ -379,7 +447,7 @@ function analyzePov(
     detected,
     counts,
     totalPronouns: counts.first + counts.second + counts.third,
-    anomalies: anomalies.slice(0, 40),
+    anomalies,
     dialogueExcluded: ignoreDialogue,
   };
 }
@@ -414,6 +482,243 @@ function findTerms(text: string, terms: string[]): { count: number; examples: st
 function hit(key: string, label: string, text: string, terms: string[]): WritingHit {
   const result = findTerms(text, terms);
   return { key, label, count: result.count, examples: result.examples };
+}
+
+/* ── “Not X. Y.” constructions ───────────────────────────────── */
+
+/**
+ * Idioms that look like the rhetorical “not X. Y.” contrast but are ordinary
+ * negation. These are suppressed from the strong count and reported separately.
+ */
+const NOT_XY_FALSE_POSITIVES: RegExp[] = [
+  /\bnot only\b/i,
+  /\bnot just\b/i,
+  /\bnot merely\b/i,
+  /\bnot simply\b/i,
+  /\bwhether or not\b/i,
+  /\bif not\b/i,
+  /\bnot to mention\b/i,
+  /\bnot yet\b/i,
+  /\bnot now\b/i,
+  /\bnot again\b/i,
+  /\bnot at all\b/i,
+  /\bnot really\b/i,
+  /\bnot much\b/i,
+  /\bnot many\b/i,
+  /\bnot long\b/i,
+  /\bnot far\b/i,
+  /\bnot bad\b/i,
+  /\bnot sure\b/i,
+  /\bnot certain\b/i,
+  /\bnot necessarily\b/i,
+  /\bnot exactly\b/i,
+  /\bnot always\b/i,
+  /\bnot even\b/i,
+  /\bnot quite\b/i,
+  /\bnot enough\b/i,
+  /\bnot uncommon\b/i,
+  /\bnot unlike\b/i,
+  /\bnot a matter of\b/i,
+];
+
+const NOT_SUBJECT_RE =
+  /^(It|That|This|They|We|You|He|She|I)(?:'s|'re|'m)?\s+(?:is|was|are|were)?\s*not\s+/i;
+
+const NEG_CONTRACTION_RE =
+  /^(It|That|This|They|We|You|He|She|I)\s+(?:isn't|wasn't|aren't|weren't)\b/i;
+
+const NEXT_SUBJECT_RE =
+  /^(It|That|This|They|We|You|He|She|I)(?:'s|'re|'m)?\b/i;
+
+function findNotXY(text: string): NotXYReport {
+  const sentences = splitSentences(text);
+  const byShape: Record<NotXYShape, number> = {
+    'sentence-initial': 0,
+    'it-is-not': 0,
+    'not-but': 0,
+    'not-dash': 0,
+    'not-semicolon': 0,
+    'not-after-comma': 0,
+  };
+  const examples: string[] = [];
+  const suppressedExamples: string[] = [];
+  const matches: NotXYMatch[] = [];
+  let strong = 0;
+  let suppressed = 0;
+
+  const record = (shape: NotXYShape, sentence: string, raw: string, index: number): void => {
+    const isSuppressed = NOT_XY_FALSE_POSITIVES.some((pattern) => pattern.test(raw));
+    byShape[shape] += 1;
+    matches.push({ index, sentence, shape, term: raw, suppressed: isSuppressed });
+    if (isSuppressed) {
+      suppressed += 1;
+      if (suppressedExamples.length < 6) suppressedExamples.push(sentence);
+    } else {
+      strong += 1;
+      if (examples.length < 8) examples.push(sentence);
+    }
+  };
+
+  const isShort = (sentence: string): boolean => sentence.split(/\s+/).length <= 10;
+  const isFragment = (sentence: string): boolean => sentence.split(/\s+/).length <= 6;
+
+  for (let index = 0; index < sentences.length; index += 1) {
+    const sentence = sentences[index].text.trim();
+    const start = sentences[index].start;
+    const next = sentences[index + 1]?.text.trim() ?? '';
+    if (!sentence) continue;
+
+    const notBut = sentence.match(/\bnot\s+[^,;.!?]{2,80},\s+but\s+[^.!?]{2,80}/i);
+    if (notBut) {
+      record('not-but', sentence, notBut[0], start);
+      continue;
+    }
+
+    const notDash = sentence.match(/\bnot\s+[^—–;.!?]{2,80}\s+[—–]\s+[^.!?]{2,80}/i);
+    if (notDash) {
+      record('not-dash', sentence, notDash[0], start);
+      continue;
+    }
+
+    const notSemicolon = sentence.match(/\bnot\s+[^;.!?]{2,80};\s+[^.!?]{2,80}/i);
+    if (notSemicolon) {
+      record('not-semicolon', sentence, notSemicolon[0], start);
+      continue;
+    }
+
+    const notAfterComma = sentence.match(
+      /\b(?:is|was|are|were|does|did|do|can|could|will|would|has|have|had)\b[^.!?]{0,50},\s+not\s+[^.!?]{2,70}[.!?]/i,
+    );
+    if (notAfterComma) {
+      record('not-after-comma', sentence, notAfterComma[0], start);
+      continue;
+    }
+
+    const notSubject = sentence.match(NOT_SUBJECT_RE);
+    const negContraction = sentence.match(NEG_CONTRACTION_RE);
+    const subject = notSubject?.[1] ?? negContraction?.[1];
+    if (subject) {
+      const nextSubject = next.match(NEXT_SUBJECT_RE)?.[1];
+      const isDefinition = /^(?:A|An|The)\b/i.test(next);
+      if (
+        (nextSubject && nextSubject.toLowerCase() === subject.toLowerCase()) ||
+        isDefinition
+      ) {
+        record('it-is-not', sentence, sentence, start);
+        continue;
+      }
+    }
+
+    if (/^Not\s+/.test(sentence) && next && isFragment(sentence) && isShort(next)) {
+      record('sentence-initial', sentence, sentence, start);
+    }
+  }
+
+  return {
+    total: strong + suppressed,
+    strong,
+    suppressed,
+    byShape,
+    examples,
+    suppressedExamples,
+    matches,
+  };
+}
+
+/* ── Construction and abstraction frames ─────────────────────── */
+
+const ABSTRACT_OF_NOUNS = [
+  'weight', 'fact', 'question', 'problem', 'idea', 'sense', 'memory',
+  'thought', 'feeling', 'meaning', 'purpose', 'difference', 'distance',
+  'silence', 'absence', 'presence', 'loss', 'grief', 'fear', 'hope',
+  'love', 'trust', 'shame', 'guilt', 'pride', 'anger', 'joy', 'pain',
+  'relief', 'waiting', 'knowing', 'self', 'mind', 'rhythm', 'signal',
+  'noise', 'pattern', 'system', 'process', 'method', 'work', 'labor',
+  'effort', 'strain', 'load', 'margin', 'error', 'failure', 'success',
+  'risk', 'chance', 'doubt', 'truth', 'lie', 'dream', 'architecture',
+  'geometry', 'structure', 'logic', 'grammar', 'language', 'vocabulary',
+  'arithmetic', 'physics', 'chemistry', 'biology', 'history', 'future',
+  'past', 'present', 'consciousness', 'interiority', 'perception',
+  'sensation', 'awareness', 'possibility', 'certainty', 'uncertainty',
+  'ambiguity', 'contradiction', 'paradox', 'irony', 'metaphor', 'simile',
+  'image', 'symbol', 'record', 'story', 'narrative', 'testimony', 'evidence',
+  'proof', 'fiction', 'forgetting',
+];
+
+const ABSTRACT_OF_RE = new RegExp(
+  `\\b(?:the|a|an|his|her|their|its|my|your|our)\\s+(?:${ABSTRACT_OF_NOUNS.join('|')})\\s+of\\b`,
+  'gi',
+);
+
+const CONSTRUCTION_PATTERNS: { key: string; label: string; re: RegExp }[] = [
+  {
+    key: 'abstract-of',
+    label: 'Abstract noun + of',
+    re: ABSTRACT_OF_RE,
+  },
+  {
+    key: 'existential-there',
+    label: "Existential 'There was / There is' openings",
+    re: /(?:^|[.!?]\s+)There(?:'s|\s+(?:was|were|is|are))\b/g,
+  },
+  {
+    key: 'gloss-that-is',
+    label: "'That is / was the' glosses",
+    re: /\bThat(?:'s|\s+(?:is|was))\s+the\b/g,
+  },
+  {
+    key: 'gloss-i-understood',
+    label: "'I understood / realized / knew that' glosses",
+    re: /\bI\s+(?:understood|realized|knew)\s+that\b/g,
+  },
+  {
+    key: 'adjective-stack',
+    label: 'Three-adjective stacks (rough)',
+    re: /\b(?:a|an|the)\s+[a-z]+,\s+[a-z]+,\s+[a-z]+\s+[a-z]+/gi,
+  },
+  {
+    key: 'not-only-but-also',
+    label: "'Not only … but also'",
+    re: /\bnot only\b[^.!?]{2,80}\bbut also\b/gi,
+  },
+  {
+    key: 'comparative-like',
+    label: "'Less / more like … than'",
+    re: /\b(?:less|more)\s+like\b[^.!?]{2,60}\bthan\b/gi,
+  },
+  {
+    key: 'could-filter',
+    label: "'Could feel / hear / see' filters",
+    re: /\bcould(?:'ve|\s+(?:feel|hear|see|smell|taste|sense))\b/gi,
+  },
+];
+
+const CONSTRUCTION_WHY: Record<string, string> = {
+  'abstract-of': 'Abstract nouns followed by “of” can make a sentence sound explanatory without adding a concrete image.',
+  'existential-there': '“There was / there is” openings delay the subject. A run of them makes the prose feel like it is clearing its throat.',
+  'gloss-that-is': '“That is / was the” glosses tell the reader what the previous beat meant. The image may already have done that work.',
+  'gloss-i-understood': '“I understood / realized / knew that” reports a realization instead of dramatizing it.',
+  'adjective-stack': 'Three adjectives in a row can blur together. One precise adjective usually does more than three approximate ones.',
+  'not-only-but-also': '“Not only … but also” is a formal double. It can sound like a speech where the scene wanted a sentence.',
+  'comparative-like': '“Less / more like … than” comparisons can be sharp or evasive. Check whether the comparison earns its distance.',
+  'could-filter': '“Could feel / hear / see” filters the scene through a perceiver. Sometimes that is the point; often the thing itself is stronger.',
+};
+
+function findConstructions(text: string): WritingHit[] {
+  const hits: WritingHit[] = [];
+  for (const { key, label, re } of CONSTRUCTION_PATTERNS) {
+    let count = 0;
+    const examples: string[] = [];
+    re.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(text)) !== null) {
+      count += 1;
+      const example = snippet(text, match.index, 64);
+      if (examples.length < 4 && !examples.includes(example)) examples.push(example);
+    }
+    if (count > 0) hits.push({ key, label, count, examples });
+  }
+  return hits;
 }
 
 /* ── Lexicons ────────────────────────────────────────────────── */
@@ -489,6 +794,49 @@ const WEASEL_WORDS = [
   'sources say', 'critics say', 'everyone knows',
 ];
 
+const TIC_INFO: Record<string, { label: string; why: string; terms: string[] }> = {
+  crutch: {
+    label: 'Crutch / filler words',
+    why: 'Crutch words pad a sentence without adding information. A cluster usually marks a sentence that has not decided what it means.',
+    terms: CRUTCH_WORDS,
+  },
+  filter: {
+    label: 'Filter words',
+    why: 'Filter words put a perceiver between the reader and the thing perceived. Sometimes that distance is the point; often it is habit.',
+    terms: FILTER_WORDS,
+  },
+  hedge: {
+    label: 'Hedges',
+    why: 'Hedges soften a claim. In fiction they can make a narrator sound unsure of their own scene; in argument they can blur a position.',
+    terms: HEDGES,
+  },
+  intensifier: {
+    label: 'Intensifiers',
+    why: 'Intensifiers tell the reader how strong something is instead of letting the verb or image carry the strength.',
+    terms: INTENSIFIERS,
+  },
+  telling: {
+    label: 'Emotion telling',
+    why: 'Naming the emotion can be useful, but a cluster often replaces the behavior, dialogue, or physical detail that would make the reader feel it.',
+    terms: TELLING_EMOTIONS,
+  },
+  body: {
+    label: 'Body / reaction clichés',
+    why: 'These are the default bodies of genre prose: pounding hearts, widened eyes, clenched jaws. A few are invisible; a run of them is a tic.',
+    terms: BODY_CLICHES,
+  },
+  redundancy: {
+    label: 'Redundancies',
+    why: 'Redundancies repeat a meaning the phrase already contains. They are easy to miss because the sentence still sounds correct.',
+    terms: REDUNDANCIES,
+  },
+  weasel: {
+    label: 'Weasel words',
+    why: 'Weasel words attribute a claim to an unnamed authority. In fiction they can make a narrator sound evasive; in argument they hide the source.',
+    terms: WEASEL_WORDS,
+  },
+};
+
 const CLICHES = [
   'at the end of the day', 'avoid like the plague', 'beat around the bush',
   'better late than never', 'bite the bullet', 'blessing in disguise',
@@ -534,6 +882,9 @@ const SAID_BOOKISMS = [
   'screamed', 'cried', 'insisted', 'explained', 'continued', 'added',
   'interrupted',
 ];
+
+const ADVERB_TAG_RE =
+  /\b(?:said|asked|replied|answered|whispered|shouted|muttered|murmured|yelled|screamed|cried|exclaimed|added|continued|began|insisted|explained|declared|announced|remarked|observed|noted|admitted|agreed|argued|promised|warned|grumbled|snapped|hissed|breathed|laughed|smiled|grinned|sighed|chuckled)\s+[\p{L}]+ly\b/giu;
 
 const ADVERB_EXCEPTIONS = new Set([
   'only', 'early', 'daily', 'weekly', 'monthly', 'yearly', 'family', 'apply',
@@ -685,9 +1036,9 @@ export function analyzeWriting(text: string, options: WritingOptions = {}): Writ
     count: 0,
     examples: [],
   };
-  const adverbTagRe = /\b(?:said|asked|replied|answered|whispered|shouted|muttered|murmured|yelled|screamed|cried|exclaimed|added|continued|began|insisted|explained|declared|announced|remarked|observed|noted|admitted|agreed|argued|promised|warned|grumbled|snapped|hissed|breathed|laughed|smiled|grinned|sighed|chuckled)\s+[\p{L}]+ly\b/giu;
+  ADVERB_TAG_RE.lastIndex = 0;
   let adverbTagMatch: RegExpExecArray | null;
-  while ((adverbTagMatch = adverbTagRe.exec(text)) !== null) {
+  while ((adverbTagMatch = ADVERB_TAG_RE.exec(text)) !== null) {
     adverbTags.count += 1;
     if (adverbTags.examples.length < 4) {
       adverbTags.examples.push(snippet(text, adverbTagMatch.index, 44));
@@ -697,15 +1048,10 @@ export function analyzeWriting(text: string, options: WritingOptions = {}): Writ
   const syllables = tokens.reduce((sum, token) => sum + countSyllables(token.word), 0);
   const complexWords = tokens.filter((token) => countSyllables(token.word) >= 3).length;
 
+  const notXY = findNotXY(text);
   const tics: WritingHit[] = [
-    hit('crutch', 'Crutch / filler words', text, CRUTCH_WORDS),
-    hit('filter', 'Filter words', text, FILTER_WORDS),
-    hit('hedge', 'Hedges', text, HEDGES),
-    hit('intensifier', 'Intensifiers', text, INTENSIFIERS),
-    hit('telling', 'Emotion telling', text, TELLING_EMOTIONS),
-    hit('body', 'Body / reaction clichés', text, BODY_CLICHES),
-    hit('redundancy', 'Redundancies', text, REDUNDANCIES),
-    hit('weasel', 'Weasel words', text, WEASEL_WORDS),
+    { key: 'not-xy', label: 'Not X. Y. constructions', count: notXY.strong, examples: notXY.examples },
+    ...Object.entries(TIC_INFO).map(([key, info]) => hit(key, info.label, text, info.terms)),
   ].filter((entry) => entry.count > 0);
 
   return {
@@ -737,6 +1083,9 @@ export function analyzeWriting(text: string, options: WritingOptions = {}): Writ
       top: nominalizations.slice(0, 15),
     },
     tics,
+    notXY,
+    constructions: findConstructions(text),
+    concepts: analyzeConcepts(text),
     cliches: (() => {
       const result = findTerms(text, CLICHES);
       return result.count > 0
@@ -760,8 +1109,457 @@ export function analyzeWriting(text: string, options: WritingOptions = {}): Writ
       'POV counts exclude quoted dialogue by default; dialogue can legitimately use other pronouns.',
       'Simile and metaphor counts match grammatical candidates, not understood figurative meaning.',
       'A cliché can be deliberate. The counter flags repetition, not bad taste.',
+      notXY.suppressed > 0
+        ? `${notXY.suppressed} “not X. Y.” candidate${notXY.suppressed === 1 ? '' : 's'} suppressed as common idioms (not only, whether or not, if not, etc.).`
+        : 'Not X. Y. counts suppress common idioms such as “not only” and “whether or not”.',
     ],
   };
+}
+
+/* ── Full metric detail (on demand) ─────────────────────────── */
+
+function lineNumberAt(text: string, index: number): number {
+  let line = 1;
+  const end = Math.min(index, text.length);
+  for (let i = 0; i < end; i += 1) {
+    if (text.charCodeAt(i) === 10) line += 1;
+  }
+  return line;
+}
+
+function collectTermMatches(text: string, terms: string[]): MetricMatch[] {
+  const seen = new Set<number>();
+  const matches: MetricMatch[] = [];
+  for (const term of terms) {
+    const re = termRegex(term);
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(text)) !== null) {
+      if (seen.has(match.index)) continue;
+      seen.add(match.index);
+      matches.push({
+        index: match.index,
+        line: lineNumberAt(text, match.index),
+        term,
+        text: snippet(text, match.index, 80),
+      });
+    }
+  }
+  return matches.sort((a, b) => a.index - b.index);
+}
+
+function collectRegexMatches(
+  text: string,
+  patterns: { label: string; re: RegExp }[],
+  options: { exclusions?: string[]; useMatchAsTerm?: boolean } = {},
+): MetricMatch[] {
+  const seen = new Set<number>();
+  const matches: MetricMatch[] = [];
+  for (const pattern of patterns) {
+    const re = new RegExp(
+      pattern.re.source,
+      pattern.re.flags.includes('g') ? pattern.re.flags : `${pattern.re.flags}g`,
+    );
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(text)) !== null) {
+      const phrase = match[0].toLowerCase();
+      if (options.exclusions?.some((exclusion) => phrase.startsWith(exclusion))) continue;
+      if (seen.has(match.index)) continue;
+      seen.add(match.index);
+      matches.push({
+        index: match.index,
+        line: lineNumberAt(text, match.index),
+        term: options.useMatchAsTerm ? match[0] : pattern.label,
+        text: snippet(text, match.index, 80),
+      });
+    }
+  }
+  return matches.sort((a, b) => a.index - b.index);
+}
+
+function matchStats(
+  matches: MetricMatch[],
+  words: number,
+): { label: string; value: string | number }[] {
+  const uniqueTerms = new Set(matches.map((match) => match.term)).size;
+  return [
+    { label: 'Matches', value: matches.length },
+    {
+      label: 'Per 1k words',
+      value: words > 0 ? ((matches.length / words) * 1000).toFixed(1) : '0.0',
+    },
+    { label: 'Unique terms', value: uniqueTerms },
+    { label: 'First line', value: matches.length > 0 ? matches[0].line : '—' },
+    {
+      label: 'Last line',
+      value: matches.length > 0 ? matches[matches.length - 1].line : '—',
+    },
+  ];
+}
+
+const METRIC_INFO: Record<string, { label: string; why: string }> = {
+  pov: {
+    label: 'Point of view',
+    why: 'POV counts exclude quoted dialogue by default. An anomaly is a sentence that uses a different pronoun person than the one you selected; a stray I or you in close third can pull the reader out of the scene.',
+  },
+  'pov-anomalies': {
+    label: 'POV anomalies',
+    why: 'These are sentences that leave the expected pronoun person outside dialogue. Some are free indirect thought; many are slips. Read each one in context.',
+  },
+  'word-echoes': {
+    label: 'Word echoes',
+    why: 'An echo is a content word repeated inside 75 words. Some echoes are deliberate; the list shows every pair so you can decide whether the repetition is doing work.',
+  },
+  'not-xy': {
+    label: 'Not X. Y. constructions',
+    why: 'This construction defines by negation. It is rhetorically strong once; repeated, it makes the prose feel thesis-driven. The list includes suppressed idioms so you can see what the counter excluded.',
+  },
+  cliches: {
+    label: 'Clichés',
+    why: 'A cliché is a phrase the reader has seen before. The list is a prompt, not a ban; a deliberate cliché can work, but a cluster usually does not.',
+  },
+  similes: {
+    label: 'Similes',
+    why: 'Simile candidates are grammatical matches, not judgments. Check whether the comparison earns its place or is doing routine work.',
+  },
+  metaphors: {
+    label: 'Metaphor candidates',
+    why: 'Metaphor candidates are “was / is a…” patterns. Many are literal; read each in context before changing it.',
+  },
+  adverbs: {
+    label: 'Adverbs',
+    why: 'Adverbs are not banned. A cluster often marks a verb that has not done its job. The table shows every adverb and its frequency.',
+  },
+  dialogue: {
+    label: 'Dialogue',
+    why: 'Dialogue share, segments, said, and tags. “Said” is invisible; a tag that draws attention to itself can pull the reader out.',
+  },
+  'said-bookisms': {
+    label: 'Said-bookisms',
+    why: 'Said-bookisms are dialogue tags other than “said” or “asked” that draw attention to the tag. Some are useful; a cluster is a tic.',
+  },
+  'adverb-tags': {
+    label: 'Dialogue tags with adverbs',
+    why: 'A tag plus an adverb (“she said quietly”) often tells the reader how to hear a line the dialogue could have carried itself.',
+  },
+  frequency: {
+    label: 'Word frequency',
+    why: 'Frequency counts include every token. Content words exclude common stop words. Read the list for words that are doing more work than they should.',
+  },
+};
+
+for (const [key, info] of Object.entries(TIC_INFO)) {
+  METRIC_INFO[key] = { label: info.label, why: info.why };
+}
+for (const pattern of CONSTRUCTION_PATTERNS) {
+  METRIC_INFO[pattern.key] = {
+    label: pattern.label,
+    why: CONSTRUCTION_WHY[pattern.key] ?? '',
+  };
+}
+
+export function collectMetricDetail(
+  text: string,
+  key: string,
+  options: WritingOptions = {},
+): MetricDetail | null {
+  const tokens = tokenize(text);
+  const words = tokens.length;
+
+  if (key.startsWith('echo:')) {
+    const word = key.slice(5);
+    const echoes = findEchoes(text, tokens, { maxEchoes: Number.MAX_SAFE_INTEGER, maxExamples: Number.MAX_SAFE_INTEGER });
+    const echo = echoes.find((entry) => entry.word === word);
+    if (!echo) return null;
+    const matches = echo.examples.map((example) => ({
+      index: example.firstIndex,
+      line: lineNumberAt(text, example.firstIndex),
+      term: word,
+      text: `${example.first}  ↔  ${example.second}  (${example.gap} words apart)`,
+    }));
+    return {
+      key,
+      label: `Echo: ${word}`,
+      why: 'An echo is a content word repeated inside 75 words. This list shows every pair for this word.',
+      count: echo.count,
+      stats: matchStats(matches, words),
+      matches,
+    };
+  }
+
+  const info = METRIC_INFO[key];
+  if (!info) return null;
+
+  if (key === 'pov' || key === 'pov-anomalies') {
+    const pov = analyzePov(text, options.pov ?? 'auto', options.ignoreDialogue !== false);
+    const matches = pov.anomalies.map((anomaly) => ({
+      index: anomaly.start,
+      line: lineNumberAt(text, anomaly.start),
+      term: `${anomaly.found.join('/')} → expected ${anomaly.expected}`,
+      text: anomaly.text,
+      sentenceIndex: anomaly.sentenceIndex,
+    }));
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: pov.anomalies.length,
+      stats: [
+        { label: 'Detected', value: pov.detected },
+        { label: 'First', value: pov.counts.first },
+        { label: 'Second', value: pov.counts.second },
+        { label: 'Third', value: pov.counts.third },
+        { label: 'Anomalies', value: pov.anomalies.length },
+      ],
+      matches,
+    };
+  }
+
+  if (key === 'word-echoes') {
+    const echoes = findEchoes(text, tokens, { maxEchoes: Number.MAX_SAFE_INTEGER, maxExamples: Number.MAX_SAFE_INTEGER });
+    const matches = echoes.flatMap((echo) =>
+      echo.examples.map((example) => ({
+        index: example.firstIndex,
+        line: lineNumberAt(text, example.firstIndex),
+        term: echo.word,
+        text: `${example.first}  ↔  ${example.second}  (${example.gap} words apart)`,
+      })),
+    );
+    const pairs = echoes.reduce((sum, echo) => sum + echo.count, 0);
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: pairs,
+      stats: [
+        { label: 'Echo words', value: echoes.length },
+        { label: 'Pairs', value: pairs },
+        { label: 'Window', value: `${ECHO_WINDOW} words` },
+        {
+          label: 'Lines',
+          value:
+            matches.length > 0
+              ? `${matches[0].line}–${matches[matches.length - 1].line}`
+              : '—',
+        },
+      ],
+      matches,
+    };
+  }
+
+  if (key === 'not-xy') {
+    const report = findNotXY(text);
+    const matches = report.matches.map((match) => ({
+      index: match.index,
+      line: lineNumberAt(text, match.index),
+      term: `${match.shape}${match.suppressed ? ' · suppressed' : ''}`,
+      text: match.sentence,
+    }));
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: report.strong,
+      stats: [
+        { label: 'Strong', value: report.strong },
+        { label: 'Suppressed', value: report.suppressed },
+        { label: 'Total', value: report.total },
+        { label: 'Sentence-initial', value: report.byShape['sentence-initial'] },
+        { label: 'It-is-not', value: report.byShape['it-is-not'] },
+      ],
+      matches,
+    };
+  }
+
+  if (key === 'frequency') {
+    const frequencies = frequencyEntries(tokens, words, false);
+    const contentWords = new Set(
+      frequencyEntries(tokens, words, true).map((entry) => entry.word),
+    );
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: frequencies.length,
+      stats: [
+        { label: 'Words', value: words },
+        { label: 'Unique', value: frequencies.length },
+        { label: 'Content words', value: contentWords.size },
+      ],
+      matches: [],
+      table: {
+        columns: ['Word', 'Count', 'Per 1k', 'Content'],
+        rows: frequencies.map((entry) => [
+          entry.word,
+          entry.count,
+          entry.per1000.toFixed(1),
+          contentWords.has(entry.word) ? 'yes' : '—',
+        ]),
+      },
+    };
+  }
+
+  if (key === 'adverbs') {
+    const frequencies = frequencyEntries(tokens, words, false);
+    const adverbs = frequencies.filter(
+      (entry) =>
+        entry.word.endsWith('ly') &&
+        entry.word.length > 3 &&
+        !ADVERB_EXCEPTIONS.has(entry.word),
+    );
+    const total = adverbs.reduce((sum, entry) => sum + entry.count, 0);
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: total,
+      stats: [
+        { label: 'Adverbs', value: total },
+        {
+          label: 'Per 1k words',
+          value: words > 0 ? ((total / words) * 1000).toFixed(1) : '0.0',
+        },
+        { label: 'Unique', value: adverbs.length },
+      ],
+      matches: [],
+      table: {
+        columns: ['Adverb', 'Count', 'Per 1k'],
+        rows: adverbs.map((entry) => [
+          entry.word,
+          entry.count,
+          entry.per1000.toFixed(1),
+        ]),
+      },
+    };
+  }
+
+  if (key === 'dialogue') {
+    const segments = dialogueSpans(text);
+    const matches = segments.map((segment) => ({
+      index: segment.start,
+      line: lineNumberAt(text, segment.start),
+      term: 'dialogue',
+      text: snippet(text, segment.start, 80),
+    }));
+    const said = findTerms(text, ['said']).count;
+    const saidBookisms = findTerms(text, SAID_BOOKISMS).count;
+    const adverbTags = (() => {
+      const re = new RegExp(ADVERB_TAG_RE.source, 'giu');
+      let count = 0;
+      while (re.exec(text) !== null) count += 1;
+      return count;
+    })();
+    const dialogueCharacters = segments.reduce(
+      (sum, segment) => sum + (segment.end - segment.start),
+      0,
+    );
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: segments.length,
+      stats: [
+        { label: 'Segments', value: segments.length },
+        {
+          label: 'Dialogue share',
+          value: `${Math.round((dialogueCharacters / Math.max(1, text.length)) * 100)}%`,
+        },
+        { label: 'Said', value: said },
+        { label: 'Said-bookisms', value: saidBookisms },
+        { label: 'Adverb tags', value: adverbTags },
+      ],
+      matches,
+    };
+  }
+
+  if (key === 'said-bookisms') {
+    const matches = collectTermMatches(text, SAID_BOOKISMS);
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: matches.length,
+      stats: matchStats(matches, words),
+      matches,
+    };
+  }
+
+  if (key === 'adverb-tags') {
+    const matches = collectRegexMatches(
+      text,
+      [{ label: 'Dialogue tag with adverb', re: ADVERB_TAG_RE }],
+      { useMatchAsTerm: true },
+    );
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: matches.length,
+      stats: matchStats(matches, words),
+      matches,
+    };
+  }
+
+  if (key === 'cliches') {
+    const matches = collectTermMatches(text, CLICHES);
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: matches.length,
+      stats: matchStats(matches, words),
+      matches,
+    };
+  }
+
+  if (key === 'similes' || key === 'metaphors') {
+    const patterns = key === 'similes' ? SIMILE_PATTERNS : METAPHOR_PATTERNS;
+    const matches = collectRegexMatches(
+      text,
+      patterns.map((re) => ({ label: key === 'similes' ? 'Simile' : 'Metaphor', re })),
+      {
+        exclusions: key === 'similes' ? SIMILE_EXCLUSIONS : [],
+        useMatchAsTerm: true,
+      },
+    );
+    return {
+      key,
+      label: info.label,
+      why: info.why,
+      count: matches.length,
+      stats: matchStats(matches, words),
+      matches,
+    };
+  }
+
+  const tic = TIC_INFO[key];
+  if (tic) {
+    const matches = collectTermMatches(text, tic.terms);
+    return {
+      key,
+      label: tic.label,
+      why: tic.why,
+      count: matches.length,
+      stats: matchStats(matches, words),
+      matches,
+    };
+  }
+
+  const construction = CONSTRUCTION_PATTERNS.find((pattern) => pattern.key === key);
+  if (construction) {
+    const matches = collectRegexMatches(text, [
+      { label: construction.label, re: construction.re },
+    ]);
+    return {
+      key,
+      label: construction.label,
+      why: CONSTRUCTION_WHY[key] ?? info.why,
+      count: matches.length,
+      stats: matchStats(matches, words),
+      matches,
+    };
+  }
+
+  return null;
 }
 
 /* ── Offline synonym suggestions ─────────────────────────────── */

@@ -786,6 +786,28 @@ export function buildCompleteTextReport(items: TextItem[]): string {
       for (const example of tic.examples) lines.push(`- ${example}`);
     }
 
+    for (const construction of writing.constructions) {
+      pushSection(lines, `Writing: ${construction.label}`);
+      pushField(lines, 'count', construction.count);
+      for (const example of construction.examples) lines.push(`- ${example}`);
+    }
+
+    pushSection(lines, 'Writing: concept families');
+    pushField(lines, 'proximity_window_words', writing.concepts.window);
+    for (const family of writing.concepts.families) {
+      pushField(lines, `${family.label} count`, family.count);
+      pushField(lines, `${family.label} per_1000_words`, reportNumber(family.per1000, 1));
+      pushField(lines, `${family.label} chapters`, family.chapters.length);
+      pushField(lines, `${family.label} max_gap_words`, family.maxGapWords);
+    }
+    for (const pair of writing.concepts.pairs) {
+      pushField(
+        lines,
+        `${pair.aLabel} + ${pair.bLabel}`,
+        `${pair.count} (avg ${reportNumber(pair.averageDistance, 0)}w)`,
+      );
+    }
+
     if (writing.cliches.length > 0) {
       pushSection(lines, 'Writing: clichés');
       pushField(lines, 'count', writing.cliches[0].count);
@@ -1081,6 +1103,25 @@ export function buildCompleteTextReportCSV(items: TextItem[]): string {
       tic.examples.forEach((example, exampleIndex) => {
         row(id, name, 'writing_tic_example', tic.label, `example-${exampleIndex + 1}`, example, '');
       });
+    }
+
+    for (const construction of writing.constructions) {
+      row(id, name, 'writing_construction', construction.label, 'count', construction.count, '');
+      construction.examples.forEach((example, exampleIndex) => {
+        row(id, name, 'writing_construction_example', construction.label, `example-${exampleIndex + 1}`, example, '');
+      });
+    }
+
+    row(id, name, 'writing_concept', '', 'proximity_window_words', writing.concepts.window, '');
+    for (const family of writing.concepts.families) {
+      row(id, name, 'writing_concept_family', family.label, 'count', family.count, '');
+      row(id, name, 'writing_concept_family', family.label, 'per_1000', reportNumber(family.per1000, 1), '');
+      row(id, name, 'writing_concept_family', family.label, 'chapters', family.chapters.length, '');
+      row(id, name, 'writing_concept_family', family.label, 'max_gap_words', family.maxGapWords, '');
+    }
+    for (const pair of writing.concepts.pairs) {
+      row(id, name, 'writing_concept_pair', `${pair.aLabel} + ${pair.bLabel}`, 'count', pair.count, '');
+      row(id, name, 'writing_concept_pair', `${pair.aLabel} + ${pair.bLabel}`, 'average_distance', reportNumber(pair.averageDistance, 0), '');
     }
 
     for (const cliche of writing.cliches) {
