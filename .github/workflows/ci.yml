@@ -45,3 +45,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Verify production CSP
+        run: grep -q 'Content-Security-Policy' dist/index.html

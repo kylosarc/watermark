@@ -177,7 +177,9 @@ source-visible; no draft is sent to a thesaurus or language service.
 * Edit selected metadata
 * Filter metadata for inspection and JSON export
 * Create a losslessly cleaned image copy with before/after SHA-256, removed carrier list, and a fresh C2PA/metadata re-scan
+* Inspect container carriers by format: PNG `caBX`/`eXIf`/text, JPEG APP segments, WebP chunks, GIF extensions, SVG metadata/scripts
 * Preserve orientation, color profile, copyright, or C2PA when the use case needs it
+* Uses a 64 MB browser-side ceiling instead of silently attempting an unbounded rewrite
 * Compare hashes before and after changes
 * Perform provenance-aware image editing
 * Extract text from supported documents
@@ -291,6 +293,7 @@ src/
 │   ├── ngrams.ts        Word-pair and 3–6 word phrase counting
 │   ├── textForensics.ts Hidden-Unicode scan, presets and change ledger
 │   ├── sanitize.ts      Lossless image sanitization + before/after re-scan
+│   ├── containerCarriers.ts Format-level metadata/C2PA carrier inventory
 │   ├── textExport.ts    Full JSON, complete TXT/CSV report, summary/phrase/NLP CSVs
 │   ├── writingAnalysis.ts POV, tics, clichés, echoes, frequency, readability
 │   ├── providers.ts     Cited provider status and cleanup-layer model
@@ -342,9 +345,11 @@ src/
 
 Dependency audits run in CI, Dependabot checks npm and GitHub Actions weekly, and
 `npm run security:check` rejects HTML sinks, dynamic code execution, unexpected
-network primitives, lifecycle scripts and remote top-level resources. The default
-path makes no network requests. See [`SECURITY.md`](SECURITY.md) for reporting and
-scope.
+network primitives, lifecycle scripts and remote top-level resources. Production
+builds inject a CSP with `default-src 'self'`, same-origin connections, local
+styles/fonts, blob media, and `wasm-unsafe-eval` only for the C2PA engine. The
+default path makes no network requests. See [`SECURITY.md`](SECURITY.md) for
+reporting and scope.
 
 ## Verification boundaries
 

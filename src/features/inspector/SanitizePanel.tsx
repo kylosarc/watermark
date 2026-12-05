@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Download, Info, ShieldCheck, ShieldOff } from 'lucide-react';
-import { sanitizeImageFile, type ImageFileSanitizeResult } from '../../lib/sanitize';
+import {
+  MAX_SANITIZE_BYTES,
+  canSanitizeSize,
+  sanitizeImageFile,
+  type ImageFileSanitizeResult,
+} from '../../lib/sanitize';
+import {
+  carrierSizeLabel,
+  inspectContainerCarriers,
+  type CarrierInventory,
+} from '../../lib/containerCarriers';
 import { formatBytes } from '../../lib/file';
 import type { VerificationResult } from '../../lib/types';
 
@@ -20,10 +30,24 @@ export function SanitizePanel({
   const [running, setRunning] = useState(false);
   const [report, setReport] = useState<ImageFileSanitizeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [carriers, setCarriers] = useState<CarrierInventory | null>(null);
 
   useEffect(() => {
     setReport(null);
     setError(null);
+    setCarriers(null);
+    if (!file || !file.type.startsWith('image/')) return;
+    let cancelled = false;
+    file.arrayBuffer()
+      .then((buffer) => {
+        if (!cancelled) setCarriers(inspectContainerCarriers(new Uint8Array(buffer)));
+      })
+      .catch(() => {
+        if (!cancelled) setCarriers(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [file]);
 
   if (!file) {
@@ -37,6 +61,7 @@ export function SanitizePanel({
   }
 
   const image = file.type.startsWith('image/');
+  const tooLarge = !canSanitizeSize(file.size);
 
   async function handleSanitize() {
     if (!file || !image) return;
@@ -111,6 +136,35 @@ export function SanitizePanel({
           </div>
         ) : (
           <>
+            <div className="sanitize-carriers">
+              <div className="sanitize-carriers-head">
+                <span>Container carriers</span>
+                <strong>{carriers?.carriers.length ?? 0}</strong>
+              </div>
+              {carriers?.carriers.length ? (
+                <ul>
+                  {carriers.carriers.map((carrier) => (
+                    <li key={carrier.id}>
+                      <span className={`sanitize-carrier-cat ${carrier.category}`}>{carrier.category}</span>
+                      <span>{carrier.label}</span>
+                      <code>{carrierSizeLabel(carrier)}</code>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="sanitize-muted">
+                  {carriers?.note ?? 'No known metadata/C2PA carrier parsed in this container.'}
+                </p>
+              )}
+            </div>
+
+            {tooLarge && (
+              <div className="sanitize-error">
+                Images larger than {Math.round(MAX_SANITIZE_BYTES / (1024 * 1024))} MB are not
+                rewritten in the browser. Reduce the file size or use a desktop tool.
+              </div>
+            )}
+
             <div className="sanitize-options">
               <label>
                 <input
@@ -150,7 +204,7 @@ export function SanitizePanel({
               className="action-tactile button-primary sanitize-run"
               type="button"
               onClick={() => void handleSanitize()}
-              disabled={running}
+              disabled={running || tooLarge}
             >
               <ShieldCheck size={15} />
               {running ? 'Sanitizing and re-scanning…' : 'Sanitize copy'}
@@ -216,6 +270,18 @@ export function SanitizePanel({
                   <p className="sanitize-muted">None reported by the re-scan.</p>
                 ) : (
                   <ul>{report.afterMetadataTypes.map((item) => <li key={item}>{item}</li>)}</ul>
+                )}
+              </div>
+              <div>
+                <h3>Carriers after cleaning</h3>
+                {report.afterCarriers.carriers.length === 0 ? (
+                  <p className="sanitize-muted">No known carriers parsed after cleaning.</p>
+                ) : (
+                  <ul>
+                    {report.afterCarriers.carriers.map((carrier) => (
+                      <li key={carrier.id}>{carrier.label} · {carrierSizeLabel(carrier)}</li>
+                    ))}
+                  </ul>
                 )}
               </div>
             </div>

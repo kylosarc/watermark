@@ -18,7 +18,15 @@ import {
 } from 'picscrub';
 import { sha256Hex } from './file';
 import { verifyFile } from './c2pa';
+import { inspectContainerCarriers, type CarrierInventory } from './containerCarriers';
 import type { VerificationResult } from './types';
+
+/** Browser-side ceiling for lossless image rewriting. */
+export const MAX_SANITIZE_BYTES = 64 * 1024 * 1024;
+
+export function canSanitizeSize(size: number): boolean {
+  return size > 0 && size <= MAX_SANITIZE_BYTES;
+}
 
 export interface ImageSanitizeOptions extends RemoveOptions {
   preserveOrientation?: boolean;
@@ -41,6 +49,8 @@ export interface ImageBytesSanitizeResult {
   afterMetadataTypes: string[];
   beforeProvenance: ProvenanceReport;
   afterProvenance: ProvenanceReport;
+  beforeCarriers: CarrierInventory;
+  afterCarriers: CarrierInventory;
   warnings: string[];
   /** Cleaned bytes; used by the File wrapper and available to tests. */
   cleanedBytes: Uint8Array;
@@ -106,17 +116,23 @@ export async function sanitizeImageBytes(
   bytes: Uint8Array,
   options: ImageSanitizeOptions = {},
 ): Promise<ImageBytesSanitizeResult> {
+  if (!canSanitizeSize(bytes.byteLength)) {
+    throw new Error(`Images larger than ${Math.round(MAX_SANITIZE_BYTES / (1024 * 1024))} MB are not rewritten in the browser.`);
+  }
+
   const format = detectFormat(bytes);
   if (format === 'unknown' || !isFormatSupported(format)) {
     throw new Error('This image format is not supported for lossless metadata removal.');
   }
 
+  const beforeCarriers = inspectContainerCarriers(bytes);
   const beforeMetadataTypes = safeMetadataTypes(bytes);
   const beforeProvenance = safeProvenance(bytes);
   const beforeSha256 = await sha256Hex(new Blob([toArrayBuffer(bytes)]));
 
   const result = await removeMetadata(bytes, options);
   const outputFormat = result.outputFormat ?? result.format;
+  const afterCarriers = inspectContainerCarriers(result.data);
   const afterMetadataTypes = safeMetadataTypes(result.data);
   const afterProvenance = safeProvenance(result.data);
   const afterSha256 = await sha256Hex(new Blob([toArrayBuffer(result.data)]));
@@ -127,6 +143,9 @@ export async function sanitizeImageBytes(
   }
   if (afterMetadataTypes.length > 0) {
     warnings.push(`Residual metadata reported after cleaning: ${afterMetadataTypes.join(', ')}.`);
+  }
+  if (afterCarriers.carriers.length > 0) {
+    warnings.push(`Residual container carriers: ${afterCarriers.carriers.map((carrier) => carrier.label).join(', ')}.`);
   }
   if (!options.preserveContentCredentials && detectC2pa(afterMetadataTypes)) {
     warnings.push('A C2PA carrier is still present after cleaning. Do not treat this copy as credential-free.');
@@ -150,6 +169,8 @@ export async function sanitizeImageBytes(
     afterMetadataTypes,
     beforeProvenance,
     afterProvenance,
+    beforeCarriers,
+    afterCarriers,
     warnings,
     cleanedBytes: result.data,
   };
@@ -160,6 +181,9 @@ export async function sanitizeImageFile(
   file: File,
   options: ImageSanitizeOptions = {},
 ): Promise<ImageFileSanitizeResult> {
+  if (!canSanitizeSize(file.size)) {
+    throw new Error(`Images larger than ${Math.round(MAX_SANITIZE_BYTES / (1024 * 1024))} MB are not rewritten in the browser.`);
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const byteResult = await sanitizeImageBytes(bytes, options);
   const { cleanedBytes, ...report } = byteResult;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeImageBytes } from '../sanitize';
+import { MAX_SANITIZE_BYTES, canSanitizeSize, sanitizeImageBytes } from '../sanitize';
 
 // A 1x1 PNG containing a tEXt chunk and a synthetic caBX (C2PA) carrier.
 const FIXTURE_BASE64 =
@@ -27,6 +27,8 @@ describe('sanitizeImageBytes', () => {
     expect(result.afterMetadataTypes.some((type) => /c2pa|content credential/i.test(type))).toBe(false);
     expect(result.beforeSha256).not.toBe(result.afterSha256);
     expect(result.cleanedBytes.length).toBe(result.cleanedSize);
+    expect(result.beforeCarriers.carriers.some((carrier) => carrier.category === 'c2pa')).toBe(true);
+    expect(result.afterCarriers.carriers).toEqual([]);
     expect(result.warnings.some((warning) => warning.includes('does not remove pixel watermarks'))).toBe(true);
   });
 
@@ -36,6 +38,14 @@ describe('sanitizeImageBytes', () => {
     expect(result.afterMetadataTypes.some((type) => /c2pa|content credential/i.test(type))).toBe(true);
     expect(result.warnings.some((warning) => warning.includes('C2PA was preserved'))).toBe(true);
     expect(result.warnings.some((warning) => warning.includes('may no longer validate'))).toBe(true);
+    expect(result.afterCarriers.carriers.some((carrier) => carrier.category === 'c2pa')).toBe(true);
+  });
+
+  it('enforces the browser-side size ceiling', () => {
+    expect(canSanitizeSize(1)).toBe(true);
+    expect(canSanitizeSize(MAX_SANITIZE_BYTES)).toBe(true);
+    expect(canSanitizeSize(MAX_SANITIZE_BYTES + 1)).toBe(false);
+    expect(canSanitizeSize(0)).toBe(false);
   });
 
   it('rejects formats it cannot rewrite', async () => {
