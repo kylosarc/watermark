@@ -12,6 +12,7 @@ import {
   FileSearch,
   FileText,
   Fingerprint,
+  Gauge,
   Info,
   Loader2,
   PenLine,
@@ -48,6 +49,7 @@ import type { NgramEntry } from '../../lib/ngrams';
 import { UnicodeDetailPanel } from './UnicodePanel';
 import { WritingPanel } from './WritingPanel';
 import { DocumentProvenancePanel } from './DocumentProvenancePanel';
+import { StyleMetricsPanel } from './StyleMetricsPanel';
 import { ProviderStatusPanel } from './ProviderStatusPanel';
 import { sha256Hex } from '../../lib/file';
 import {
@@ -108,7 +110,7 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
   }, [textSimResults]);
 
   // Sub-tab for detail panel
-  type TextSubTab = 'analysis' | 'nlp' | 'writing' | 'document' | 'unicode' | 'providers' | 'transform';
+  type TextSubTab = 'analysis' | 'nlp' | 'writing' | 'style' | 'document' | 'unicode' | 'providers' | 'transform';
   const [subTab, setSubTab] = useState<TextSubTab>('analysis');
 
   // Persistence: save text items when they change
@@ -663,6 +665,14 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
                             <PenLine size={13} /> Writing
                           </button>
                           <button
+                            className={`txt-batch-item-btn ${selectedId === it.id && subTab === 'style' ? 'active' : ''}`}
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setSelectedId(it.id); setSubTab('style'); }}
+                            title="Quantitative stylometry: MATTR, burstiness, weighted phrase markers and confidence tier"
+                          >
+                            <Gauge size={13} /> Style
+                          </button>
+                          <button
                             className={`txt-batch-item-btn ${selectedId === it.id && subTab === 'document' ? 'active' : ''}`}
                             type="button"
                             onClick={(e) => { e.stopPropagation(); setSelectedId(it.id); setSubTab('document'); }}
@@ -734,6 +744,8 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
                     it.id === selectedItem.id ? { ...it, ...options } : it
                   )))}
                 />
+              ) : subTab === 'style' ? (
+                <StyleMetricsPanel item={selectedItem} showToast={showToast} />
               ) : subTab === 'document' ? (
                 <DocumentProvenancePanel item={selectedItem} />
               ) : subTab === 'unicode' ? (
