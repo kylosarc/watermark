@@ -31,6 +31,7 @@ import {
   RESIDUAL_RISKS,
 } from '../../lib/providers';
 import { sha256Hex } from '../../lib/file';
+import { detectConfusables } from '../../lib/confusables';
 
 function displayChange(value: string): string {
   if (!value) return '∅';
@@ -56,16 +57,19 @@ export function UnicodeDetailPanel({
   );
   const [copied, setCopied] = useState(false);
   const [hashes, setHashes] = useState<{ before: string; after: string } | null>(null);
+  const [preserveContextual, setPreserveContextual] = useState(true);
 
   useEffect(() => {
     setEnabled(defaultHiddenCleanOptions());
     setHashes(null);
+    setPreserveContextual(true);
   }, [item.id]);
 
   const scan = useMemo(() => scanHiddenCharacters(item.content), [item.content]);
+  const confusables = useMemo(() => detectConfusables(item.content), [item.content]);
   const cleanResult = useMemo(
-    () => cleanHiddenCharacters(item.content, enabled),
-    [item.content, enabled],
+    () => cleanHiddenCharacters(item.content, enabled, { preserveContextual }),
+    [item.content, enabled, preserveContextual],
   );
 
   useEffect(() => {
@@ -210,6 +214,14 @@ export function UnicodeDetailPanel({
                   {preset.label}
                 </button>
               ))}
+              <label className="uni-preserve" title="Keep emoji/script joiners, emoji variation selectors and valid paired bidi embeddings">
+                <input
+                  type="checkbox"
+                  checked={preserveContextual}
+                  onChange={(e) => setPreserveContextual(e.target.checked)}
+                />
+                <span>Preserve context glue</span>
+              </label>
               <button
                 className="action-tactile button-ghost"
                 type="button"
@@ -333,6 +345,48 @@ export function UnicodeDetailPanel({
         </div>
       )}
 
+      {confusables.hits.length > 0 && (
+        <div className="uni-confusables">
+          <div className="uni-section-head">
+            <div>
+              <h3>Script &amp; confusable checks</h3>
+              <p>
+                Mixed Latin/Cyrillic/Greek words and fullwidth ASCII can be ordinary names or
+                deliberate lookalike substitutions. Inspect the skeleton before changing anything.
+              </p>
+            </div>
+            <span className="uni-badge">
+              {confusables.mixedScriptWords} mixed · {confusables.fullwidthWords} fullwidth
+            </span>
+          </div>
+          <div className="uni-confusable-list">
+            {confusables.hits.slice(0, 40).map((hit) => (
+              <div className="uni-confusable" key={`${hit.index}-${hit.word}`}>
+                <div className="uni-confusable-head">
+                  <code>{hit.word}</code>
+                  <span className={`uni-confusable-reason ${hit.reason}`}>{hit.reason}</span>
+                  <span className="uni-confusable-scripts">{hit.scripts.join(' + ')}</span>
+                </div>
+                <div className="uni-confusable-skeleton">
+                  <span>Latin skeleton</span>
+                  <code>{hit.skeleton}</code>
+                </div>
+                {hit.substitutions.length > 0 && (
+                  <div className="uni-confusable-subs">
+                    {hit.substitutions.map((sub, index) => (
+                      <span key={`${sub.codePoint}-${index}`}>
+                        {sub.char} <code>{sub.codePoint}</code> → <code>{sub.latin}</code>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="uni-confusable-note">{confusables.note}</p>
+        </div>
+      )}
+
       <div className="uni-clean">
         <div className="uni-clean-head">
           <div>
@@ -341,6 +395,9 @@ export function UnicodeDetailPanel({
               {cleanResult.totalChanged > 0
                 ? `${cleanResult.totalChanged} character(s) will change. ${activeCategories.length} category(ies) selected.`
                 : 'Nothing selected will change.'}
+              {cleanResult.preservedContextual > 0
+                ? ` ${cleanResult.preservedContextual} load-bearing invisible(s) preserved.`
+                : ''}
             </p>
           </div>
           <div className="uni-clean-actions">
@@ -385,6 +442,13 @@ export function UnicodeDetailPanel({
               <strong>{cleanResult.after.totalSignals} signals</strong>
               <code>{hashes ? hashes.after.slice(0, 16) : 'calculating…'}…</code>
             </div>
+            {cleanResult.preservedContextual > 0 && (
+              <div className="uni-clean-stat">
+                <span>Preserved context</span>
+                <strong>{cleanResult.preservedContextual} character(s)</strong>
+                <code>emoji / script glue / valid bidi</code>
+              </div>
+            )}
             <div className="uni-clean-stat wide">
               <span>Changed by category</span>
               <strong>

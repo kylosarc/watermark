@@ -852,11 +852,19 @@
           </div>
           <div class="feature-card">
             <h3>Unicode Presets &amp; Ledger</h3>
-            <p>Safe, Strict and Maximum cleanup presets over the deterministic hidden-Unicode rules, plus a per-codepoint ledger showing source offset, before, after, operation and category.</p>
+            <p>Safe, Strict and Maximum cleanup presets over the deterministic hidden-Unicode rules, plus a per-codepoint ledger showing source offset, before, after, operation and category. Emoji/script glue, emoji variation selectors and valid paired bidi embeddings are preserved by default.</p>
           </div>
           <div class="feature-card">
             <h3>Text Simulator</h3>
             <p>16 text transformations (line endings, Unicode, BOM, truncation) to test hash preservation.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Document Provenance</h3>
+            <p>Inspect Markdown frontmatter and HTML meta tags for generator, model, C2PA and AI-provenance declarations. Keys and values are treated differently to avoid false positives; nothing is rewritten automatically.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Mixed-Script &amp; Confusables</h3>
+            <p>Flags words that mix Latin with Cyrillic/Greek and fullwidth ASCII, shows the script set, and builds a Latin skeleton for review. Inspection only; no automatic substitution.</p>
           </div>
           <div class="feature-card">
             <h3>Complete Report Export</h3>

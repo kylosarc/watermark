@@ -401,11 +401,21 @@ export interface HiddenCleanResult {
   text: string;
   removed: Record<HiddenCategoryId, number>;
   replaced: Record<HiddenCategoryId, number>;
+  preserved: Record<HiddenCategoryId, number>;
+  preservedContextual: number;
   totalChanged: number;
   before: HiddenScanResult;
   after: HiddenScanResult;
   changes: HiddenChange[];
   changesTruncated: boolean;
+}
+
+export interface HiddenCleanOptions {
+  /**
+   * Preserve load-bearing invisibles: emoji/script glue, emoji variation
+   * selectors, valid paired bidi embeddings, and same-script fillers. Default true.
+   */
+  preserveContextual?: boolean;
 }
 
 export type CleanPresetId = 'safe' | 'strict' | 'maximum';
@@ -597,6 +607,171 @@ export function scanHiddenCharacters(text: string): HiddenScanResult {
   };
 }
 
+
+function previousCodePoint(text: string, index: number): number | undefined {
+  if (index <= 0) return undefined;
+  let start = index - 1;
+  const low = text.charCodeAt(start);
+  if (low >= 0xdc00 && low <= 0xdfff && start > 0) start -= 1;
+  return text.codePointAt(start);
+}
+
+function nextCodePoint(text: string, index: number, width: number): number | undefined {
+  const next = index + width;
+  return next < text.length ? text.codePointAt(next) : undefined;
+}
+
+function isEmojiBase(codePoint: number): boolean {
+  return (
+    (codePoint >= 0x1f000 && codePoint <= 0x1faff) ||
+    (codePoint >= 0x2600 && codePoint <= 0x27bf) ||
+    (codePoint >= 0x2300 && codePoint <= 0x23ff) ||
+    (codePoint >= 0x2b00 && codePoint <= 0x2bff) ||
+    codePoint === 0x0023 || codePoint === 0x002a ||
+    (codePoint >= 0x0030 && codePoint <= 0x0039)
+  );
+}
+
+function isCjkIdeograph(codePoint: number): boolean {
+  return (
+    (codePoint >= 0x2e80 && codePoint <= 0x9fff) ||
+    (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+    (codePoint >= 0x20000 && codePoint <= 0x3ffff)
+  );
+}
+
+function isRtlCodePoint(codePoint: number): boolean {
+  return (
+    (codePoint >= 0x0590 && codePoint <= 0x05ff) || // Hebrew
+    (codePoint >= 0x0600 && codePoint <= 0x06ff) || // Arabic
+    (codePoint >= 0x0700 && codePoint <= 0x074f) || // Syriac
+    (codePoint >= 0x0750 && codePoint <= 0x077f) ||
+    (codePoint >= 0x0780 && codePoint <= 0x07bf) || // Thaana
+    (codePoint >= 0x07c0 && codePoint <= 0x07ff) || // NKo
+    (codePoint >= 0x08a0 && codePoint <= 0x08ff) ||
+    (codePoint >= 0xfb50 && codePoint <= 0xfdff) ||
+    (codePoint >= 0xfe70 && codePoint <= 0xfeff)
+  );
+}
+
+function joiningScript(codePoint: number): string | undefined {
+  if (codePoint >= 0x0600 && codePoint <= 0x08ff) return 'arabic';
+  if (codePoint >= 0x0700 && codePoint <= 0x074f) return 'syriac';
+  if (codePoint >= 0x0900 && codePoint <= 0x097f) return 'devanagari';
+  if (codePoint >= 0x0980 && codePoint <= 0x09ff) return 'bengali';
+  if (codePoint >= 0x0a00 && codePoint <= 0x0a7f) return 'gurmukhi';
+  if (codePoint >= 0x0a80 && codePoint <= 0x0aff) return 'gujarati';
+  if (codePoint >= 0x0b00 && codePoint <= 0x0b7f) return 'oriya';
+  if (codePoint >= 0x0b80 && codePoint <= 0x0bff) return 'tamil';
+  if (codePoint >= 0x0c00 && codePoint <= 0x0c7f) return 'telugu';
+  if (codePoint >= 0x0c80 && codePoint <= 0x0cff) return 'kannada';
+  if (codePoint >= 0x0d00 && codePoint <= 0x0d7f) return 'malayalam';
+  if (codePoint >= 0x0d80 && codePoint <= 0x0dff) return 'sinhala';
+  if (codePoint >= 0x1000 && codePoint <= 0x109f) return 'myanmar';
+  if (codePoint >= 0x1780 && codePoint <= 0x17ff) return 'khmer';
+  if (codePoint >= 0x1800 && codePoint <= 0x18af) return 'mongolian';
+  return undefined;
+}
+
+function isHangulCodePoint(codePoint: number): boolean {
+  return (
+    (codePoint >= 0x1100 && codePoint <= 0x11ff) ||
+    (codePoint >= 0x3130 && codePoint <= 0x318f) ||
+    (codePoint >= 0xac00 && codePoint <= 0xd7af)
+  );
+}
+
+function validBidiIndices(text: string): Set<number> {
+  const valid = new Set<number>();
+  const stack: { expected: number; start: number }[] = [];
+  for (let index = 0; index < text.length; ) {
+    const codePoint = text.codePointAt(index)!;
+    const width = codePoint > 0xffff ? 2 : 1;
+    if (codePoint === 0x202a || codePoint === 0x202b) {
+      stack.push({ expected: 0x202c, start: index });
+    } else if (codePoint === 0x2066 || codePoint === 0x2067 || codePoint === 0x2068) {
+      stack.push({ expected: 0x2069, start: index });
+    } else if (codePoint === 0x202c || codePoint === 0x2069) {
+      const top = stack[stack.length - 1];
+      if (top && top.expected === codePoint) {
+        valid.add(top.start);
+        valid.add(index);
+        stack.pop();
+      }
+    }
+    index += width;
+  }
+  return valid;
+}
+
+function shouldPreserveContextual(
+  text: string,
+  index: number,
+  width: number,
+  codePoint: number,
+  category: HiddenCategoryId,
+  bidiValid: Set<number>,
+): boolean {
+  const previous = previousCodePoint(text, index);
+  const next = nextCodePoint(text, index, width);
+
+  if (category === 'bidi-control') {
+    if (bidiValid.has(index)) return true;
+    if ((codePoint === 0x061c || codePoint === 0x200e || codePoint === 0x200f)
+      && ((previous !== undefined && isRtlCodePoint(previous))
+        || (next !== undefined && isRtlCodePoint(next)))) {
+      return true;
+    }
+    return false;
+  }
+
+  if (category === 'zero-width') {
+    if (codePoint === 0x200d) {
+      return (
+        (previous !== undefined && isEmojiBase(previous) && next !== undefined && isEmojiBase(next)) ||
+        (previous !== undefined && next !== undefined &&
+          joiningScript(previous) !== undefined && joiningScript(previous) === joiningScript(next))
+      );
+    }
+    if (codePoint === 0x200c) {
+      return (
+        previous !== undefined && next !== undefined &&
+        joiningScript(previous) !== undefined && joiningScript(previous) === joiningScript(next)
+      );
+    }
+    if (codePoint === 0x180e) {
+      return previous !== undefined && next !== undefined &&
+        joiningScript(previous) === 'mongolian' && joiningScript(next) === 'mongolian';
+    }
+    if (codePoint === 0x115f || codePoint === 0x1160 || codePoint === 0x3164 || codePoint === 0xffa0) {
+      return (previous !== undefined && isHangulCodePoint(previous))
+        || (next !== undefined && isHangulCodePoint(next));
+    }
+  }
+
+  if (category === 'invisible-format') {
+    if (codePoint === 0x17b4 || codePoint === 0x17b5) {
+      return (previous !== undefined && joiningScript(previous) === 'khmer')
+        || (next !== undefined && joiningScript(next) === 'khmer');
+    }
+  }
+
+  if (category === 'variation-selector') {
+    return previous !== undefined && (isEmojiBase(previous) || isCjkIdeograph(previous));
+  }
+
+  if (category === 'tag-char') {
+    if (codePoint >= 0xe0020 && codePoint <= 0xe007f) {
+      return (
+        (previous !== undefined && (isEmojiBase(previous) || (previous >= 0xe0020 && previous <= 0xe007f))) ||
+        (next !== undefined && next >= 0xe0020 && next <= 0xe007f)
+      );
+    }
+  }
+
+  return false;
+}
+
 /**
  * Remove or replace selected hidden-character categories.
  *
@@ -607,13 +782,18 @@ export function scanHiddenCharacters(text: string): HiddenScanResult {
 export function cleanHiddenCharacters(
   text: string,
   enabled: Partial<Record<HiddenCategoryId, boolean>> = defaultHiddenCleanOptions(),
+  options: HiddenCleanOptions = {},
 ): HiddenCleanResult {
   const categories = { ...defaultHiddenCleanOptions(), ...enabled };
+  const preserveContextual = options.preserveContextual !== false;
+  const bidiValid = preserveContextual ? validBidiIndices(text) : new Set<number>();
   const removed = emptyHiddenCategoryCounts();
   const replaced = emptyHiddenCategoryCounts();
+  const preserved = emptyHiddenCategoryCounts();
   const changes: HiddenChange[] = [];
   let output = '';
   let totalChanged = 0;
+  let preservedContextual = 0;
 
   for (let index = 0; index < text.length; ) {
     const codePoint = text.codePointAt(index)!;
@@ -621,25 +801,32 @@ export function cleanHiddenCharacters(
     const category = classify(codePoint);
 
     if (category && categories[category]) {
-      const replacement = category === 'unusual-space'
-        ? (codePoint === 0x2028 || codePoint === 0x2029 ? '\n' : ' ')
-        : '';
-      if (category === 'unusual-space') {
-        replaced[category] += 1;
+      if (preserveContextual
+        && shouldPreserveContextual(text, index, width, codePoint, category, bidiValid)) {
+        preserved[category] += 1;
+        preservedContextual += 1;
+        output += String.fromCodePoint(codePoint);
       } else {
-        removed[category] += 1;
+        const replacement = category === 'unusual-space'
+          ? (codePoint === 0x2028 || codePoint === 0x2029 ? '\n' : ' ')
+          : '';
+        if (category === 'unusual-space') {
+          replaced[category] += 1;
+        } else {
+          removed[category] += 1;
+        }
+        totalChanged += 1;
+        if (changes.length < MAX_REPORTED_CHANGES) {
+          changes.push({
+            index,
+            category,
+            kind: replacement ? 'replaced' : 'removed',
+            before: String.fromCodePoint(codePoint),
+            after: replacement,
+          });
+        }
+        output += replacement;
       }
-      totalChanged += 1;
-      if (changes.length < MAX_REPORTED_CHANGES) {
-        changes.push({
-          index,
-          category,
-          kind: replacement ? 'replaced' : 'removed',
-          before: String.fromCodePoint(codePoint),
-          after: replacement,
-        });
-      }
-      output += replacement;
     } else {
       output += String.fromCodePoint(codePoint);
     }
@@ -650,6 +837,8 @@ export function cleanHiddenCharacters(
     text: output,
     removed,
     replaced,
+    preserved,
+    preservedContextual,
     totalChanged,
     before: scanHiddenCharacters(text),
     after: scanHiddenCharacters(output),

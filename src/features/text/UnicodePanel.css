@@ -85,3 +85,117 @@
     min-width: 520px;
   }
 }
+
+.uni-preserve {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid rgba(76, 215, 246, 0.2);
+  border-radius: 5px;
+  background: rgba(76, 215, 246, 0.04);
+  font-size: 0.625rem;
+  color: var(--color-on-surface-dim);
+  cursor: pointer;
+}
+
+.uni-preserve input {
+  accent-color: var(--color-primary);
+}
+
+.uni-confusables {
+  padding: 12px;
+  background: var(--color-surface-lowest);
+  border: 1px solid rgba(245, 158, 11, 0.22);
+  border-radius: 8px;
+}
+
+.uni-confusable-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.uni-confusable {
+  padding: 8px 10px;
+  background: var(--color-surface);
+  border: 1px solid rgba(61, 73, 76, 0.25);
+  border-radius: 6px;
+}
+
+.uni-confusable-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.uni-confusable-head > code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--color-on-surface);
+}
+
+.uni-confusable-reason {
+  padding: 0 5px;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 3px;
+  background: rgba(245, 158, 11, 0.08);
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #f59e0b;
+}
+
+.uni-confusable-reason.fullwidth {
+  border-color: rgba(76, 215, 246, 0.25);
+  background: rgba(76, 215, 246, 0.06);
+  color: var(--color-primary);
+}
+
+.uni-confusable-scripts {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.5625rem;
+  color: var(--color-outline);
+}
+
+.uni-confusable-skeleton {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-top: 5px;
+  font-size: 0.625rem;
+  color: var(--color-outline);
+}
+
+.uni-confusable-skeleton code {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--color-primary);
+}
+
+.uni-confusable-subs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.5625rem;
+  color: var(--color-on-surface-dim);
+}
+
+.uni-confusable-note {
+  margin-top: 8px;
+  font-size: 0.625rem;
+  line-height: 1.45;
+  color: var(--color-outline);
+}
+
+@media (max-width: 768px) {
+  .uni-confusable-list {
+    grid-template-columns: 1fr;
+  }
+}

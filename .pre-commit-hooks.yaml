@@ -1,0 +1,8 @@
+- id: watermark-provenance-check
+  name: Watermark provenance check
+  description: Fail when staged text/images carry C2PA, AI provenance metadata, provenance frontmatter/meta, or hidden Unicode carriers.
+  entry: node scripts/provenance-scan.mjs
+  language: system
+  stages: [pre-commit]
+  pass_filenames: true
+  exclude: ^public/sample-asset\.png$

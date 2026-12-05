@@ -94,4 +94,44 @@ describe('cleanHiddenCharacters', () => {
     expect(safe.text).toBe('a\u00A0b');
     expect(strict.text).toBe('a b');
   });
+
+  it('preserves emoji ZWJ sequences and script joiners by default', () => {
+    const options = { ...defaultHiddenCleanOptions(), 'zero-width': true };
+    const family = '👨\u200D👩\u200D👧';
+    const persian = 'می\u200Cروم';
+    const free = 'a\u200Db';
+
+    const familyResult = cleanHiddenCharacters(family, options);
+    const persianResult = cleanHiddenCharacters(persian, options);
+    const freeResult = cleanHiddenCharacters(free, options);
+
+    expect(familyResult.text).toBe(family);
+    expect(familyResult.preservedContextual).toBe(2);
+    expect(persianResult.text).toBe(persian);
+    expect(persianResult.preservedContextual).toBe(1);
+    expect(freeResult.text).toBe('ab');
+    expect(freeResult.preservedContextual).toBe(0);
+  });
+
+  it('preserves valid paired bidi embeddings but removes overrides', () => {
+    const options = { ...defaultHiddenCleanOptions(), 'bidi-control': true };
+    const paired = 'a\u202Btext\u202Cb';
+    const override = 'a\u202Eb';
+
+    const pairedResult = cleanHiddenCharacters(paired, options);
+    const overrideResult = cleanHiddenCharacters(override, options);
+    const aggressive = cleanHiddenCharacters(paired, options, { preserveContextual: false });
+
+    expect(pairedResult.text).toBe(paired);
+    expect(pairedResult.preservedContextual).toBe(2);
+    expect(overrideResult.text).toBe('ab');
+    expect(aggressive.text).toBe('atextb');
+  });
+
+  it('preserves emoji variation selectors but not free-floating ones', () => {
+    const options = { ...defaultHiddenCleanOptions(), 'variation-selector': true };
+
+    expect(cleanHiddenCharacters('❤\uFE0F', options).text).toBe('❤\uFE0F');
+    expect(cleanHiddenCharacters('a\uFE0Fb', options).text).toBe('ab');
+  });
 });

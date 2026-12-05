@@ -146,6 +146,9 @@ The project rule is simple: **everything should be falsifiable**. If a result ca
 * Identify C2PA AI-generation source-type assertions
 * Compare watermark/provenance survival across transformations
 * Scan text for hidden Unicode with exact code points, positions, Safe/Strict/Maximum presets, and a per-codepoint change ledger
+* Preserve emoji/script glue, emoji variation selectors and valid paired bidi embeddings during cleanup
+* Flag mixed Latin/Cyrillic/Greek words and fullwidth ASCII with a readable Latin skeleton
+* Inspect Markdown frontmatter and HTML meta tags for generator/model/C2PA declarations without rewriting them
 * Count word pairs and repeated 3–5 word phrases within sentence boundaries
 * Show which provider watermarks can actually be verified, with cited sources
 
@@ -269,6 +272,7 @@ npm run build
 npm run typecheck
 npm test
 npm run security:check
+npm run scan:provenance -- <file-or-directory>
 ```
 
 Every push and pull request to `main` runs `.github/workflows/ci.yml`: install,
@@ -294,6 +298,8 @@ src/
 │   ├── textForensics.ts Hidden-Unicode scan, presets and change ledger
 │   ├── sanitize.ts      Lossless image sanitization + before/after re-scan
 │   ├── containerCarriers.ts Format-level metadata/C2PA carrier inventory
+│   ├── confusables.ts   Mixed-script and lookalike-word inspection
+│   ├── documentProvenance.ts Frontmatter, HTML meta and marker inspection
 │   ├── textExport.ts    Full JSON, complete TXT/CSV report, summary/phrase/NLP CSVs
 │   ├── writingAnalysis.ts POV, tics, clichés, echoes, frequency, readability
 │   ├── providers.ts     Cited provider status and cleanup-layer model
@@ -345,7 +351,9 @@ src/
 
 Dependency audits run in CI, Dependabot checks npm and GitHub Actions weekly, and
 `npm run security:check` rejects HTML sinks, dynamic code execution, unexpected
-network primitives, lifecycle scripts and remote top-level resources. Production
+network primitives, lifecycle scripts and remote top-level resources.
+`npm run scan:provenance` is a local pre-commit gate for image C2PA/AI metadata,
+provenance-shaped frontmatter/meta and hidden Unicode carriers. Production
 builds inject a CSP with `default-src 'self'`, same-origin connections, local
 styles/fonts, blob media, and `wasm-unsafe-eval` only for the C2PA engine. The
 default path makes no network requests. See [`SECURITY.md`](SECURITY.md) for
@@ -365,6 +373,7 @@ Near-term work, ordered by how much it strengthens the evidence:
 - **Bundle budget** — keep the C2PA WASM, wink model, and main bundle from growing silently; fail CI on unexplained size regressions.
 - **Opt-in public-URL inspection** — explicit, labeled, public URLs only; never uploads, never permission-granting, never part of the default path.
 - **PDF / Office / OpenDocument sanitization** — extend the same clean-copy + re-scan contract beyond images, with structural validation and explicit attachment handling.
+- **MATTR and weighted style markers** — upgrade the writing panel with moving-average lexical diversity, marker spans and calibrated confidence tiers.
 
 Writing-focused follow-ups:
 

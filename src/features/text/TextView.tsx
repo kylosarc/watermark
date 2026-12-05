@@ -9,6 +9,7 @@ import {
   Diff,
   Download,
   EyeOff,
+  FileSearch,
   FileText,
   Fingerprint,
   Info,
@@ -46,6 +47,7 @@ import {
 import type { NgramEntry } from '../../lib/ngrams';
 import { UnicodeDetailPanel } from './UnicodePanel';
 import { WritingPanel } from './WritingPanel';
+import { DocumentProvenancePanel } from './DocumentProvenancePanel';
 import { ProviderStatusPanel } from './ProviderStatusPanel';
 import { sha256Hex } from '../../lib/file';
 import {
@@ -106,7 +108,7 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
   }, [textSimResults]);
 
   // Sub-tab for detail panel
-  type TextSubTab = 'analysis' | 'nlp' | 'writing' | 'unicode' | 'providers' | 'transform';
+  type TextSubTab = 'analysis' | 'nlp' | 'writing' | 'document' | 'unicode' | 'providers' | 'transform';
   const [subTab, setSubTab] = useState<TextSubTab>('analysis');
 
   // Persistence: save text items when they change
@@ -661,6 +663,14 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
                             <PenLine size={13} /> Writing
                           </button>
                           <button
+                            className={`txt-batch-item-btn ${selectedId === it.id && subTab === 'document' ? 'active' : ''}`}
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setSelectedId(it.id); setSubTab('document'); }}
+                            title="Document provenance: Markdown frontmatter, HTML meta tags and explicit provenance markers"
+                          >
+                            <FileSearch size={13} /> Doc
+                          </button>
+                          <button
                             className={`txt-batch-item-btn ${selectedId === it.id && subTab === 'unicode' ? 'active' : ''}`}
                             type="button"
                             onClick={(e) => { e.stopPropagation(); setSelectedId(it.id); setSubTab('unicode'); }}
@@ -724,6 +734,8 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
                     it.id === selectedItem.id ? { ...it, ...options } : it
                   )))}
                 />
+              ) : subTab === 'document' ? (
+                <DocumentProvenancePanel item={selectedItem} />
               ) : subTab === 'unicode' ? (
                 <UnicodeDetailPanel
                   item={selectedItem}
