@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "security:check": "node scripts/security-check.mjs",
-    "scan:provenance": "node scripts/provenance-scan.mjs"
+    "scan:provenance": "node scripts/provenance-scan.mjs",
+    "text": "tsx scripts/text-cli.ts"
   },
   "dependencies": {
     "@contentauth/c2pa-web": "^0.15.1",
@@ -35,6 +36,7 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^6.1.1",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.2",
     "vite": "^8.3.8",
     "vitest": "^4.1.12"

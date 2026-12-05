@@ -175,6 +175,14 @@ The project rule is simple: **everything should be falsifiable**. If a result ca
 Writing findings are revision prompts, not verdicts. The lexicons are local and
 source-visible; no draft is sent to a thesaurus or language service.
 
+### 🤖 Agent / CLI
+
+* Analyze a text file as deterministic JSON from a script or LLM tool loop
+* Gate a draft or repository with `check` and stable exit codes
+* Clean hidden Unicode or tighten phrases into a new copy; never overwrite silently
+* Read from stdin and emit machine-readable JSON with a versioned schema
+* Refuse binary/container inputs instead of decoding them as text
+
 ### 🛠️ Work With Your Files
 
 * Edit selected metadata
@@ -273,7 +281,12 @@ npm run typecheck
 npm test
 npm run security:check
 npm run scan:provenance -- <file-or-directory>
+npm run --silent text -- analyze <file>
 ```
+
+The text CLI is JSON-first and local-only. See [`docs/CLI.md`](docs/CLI.md) for
+`analyze`, `check`, `clean-unicode`, `unslop`, `style`, and `doc`, including
+exit codes and agent recipes.
 
 Every push and pull request to `main` runs `.github/workflows/ci.yml`: install,
 typecheck, tests, security invariants, dependency audit, and a production build.
@@ -300,6 +313,7 @@ src/
 │   ├── containerCarriers.ts Format-level metadata/C2PA carrier inventory
 │   ├── confusables.ts   Mixed-script and lookalike-word inspection
 │   ├── documentProvenance.ts Frontmatter, HTML meta and marker inspection
+│   └── ../scripts/text-cli.ts  JSON-first text CLI for agents
 │   ├── textExport.ts    Full JSON, complete TXT/CSV report, summary/phrase/NLP CSVs
 │   ├── writingAnalysis.ts POV, tics, clichés, echoes, frequency, readability
 │   ├── providers.ts     Cited provider status and cleanup-layer model
