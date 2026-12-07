@@ -187,3 +187,123 @@
     min-width: 620px;
   }
 }
+
+.doc-prov-wrappers {
+  padding: 11px 12px;
+  background: var(--color-surface-lowest);
+  border: 1px solid rgba(76, 215, 246, 0.2);
+  border-radius: 7px;
+}
+
+.doc-prov-wrap-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.doc-prov-wrap-head h3 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-on-surface);
+}
+
+.doc-prov-wrap-head p {
+  margin-top: 3px;
+  max-width: 640px;
+  font-size: 0.625rem;
+  line-height: 1.45;
+  color: var(--color-on-surface-dim);
+}
+
+.doc-prov-wrapper-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.doc-prov-wrapper {
+  padding: 8px 9px;
+  background: var(--color-surface);
+  border: 1px solid rgba(61, 73, 76, 0.24);
+  border-radius: 5px;
+}
+
+.doc-prov-wrapper-head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.doc-prov-wrapper-head code {
+  font-family: var(--font-mono);
+  font-size: 0.5625rem;
+  color: var(--color-outline);
+}
+
+.doc-prov-wrapper p {
+  margin-top: 4px;
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  color: var(--color-on-surface-dim);
+}
+
+.doc-prov-payload {
+  margin-top: 5px;
+  max-height: 150px;
+  overflow: auto;
+  padding: 7px;
+  background: var(--color-surface-lowest);
+  border: 1px solid rgba(61, 73, 76, 0.2);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  line-height: 1.45;
+  color: var(--color-on-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.doc-prov-payload-preview {
+  display: block;
+  margin-top: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.5625rem;
+  color: var(--color-outline);
+  overflow-wrap: anywhere;
+}
+
+.doc-prov-wrapper-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 5px;
+  font-size: 0.5625rem;
+  line-height: 1.45;
+  color: #f59e0b;
+}
+
+.doc-prov-note-line {
+  margin-top: 8px;
+  font-size: 0.5625rem;
+  line-height: 1.45;
+  color: var(--color-outline);
+}
+
+.doc-prov-muted {
+  font-size: 0.6875rem;
+  color: var(--color-outline);
+}
+
+@media (max-width: 768px) {
+  .doc-prov-wrap-head {
+    flex-direction: column;
+  }
+
+  .doc-prov-wrap-head .action-tactile {
+    width: 100%;
+    justify-content: center;
+  }
+}

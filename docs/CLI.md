@@ -23,6 +23,7 @@ Requirements: Node 20+ and `npm install` (the CLI uses the development-only
 | `unslop` | Apply the deterministic phrase/formatting replacements |
 | `style` | MATTR, burstiness, weighted markers and confidence tier only |
 | `doc` | Markdown frontmatter and HTML meta provenance only |
+| `text-provenance` | C2PA A.7/A.8/A.9 wrappers, VSRMark and Unicode Tag payloads |
 
 Text input only. Binary/container files are refused; use the browser tools for
 images, PDFs and Office documents.
@@ -34,7 +35,7 @@ images, PDFs and Office documents.
 npx tsx scripts/text-cli.ts analyze draft.md | jq '.stylometry'
 
 # Gate a repository or writing folder
-npx tsx scripts/text-cli.ts check draft.md --fail-on hidden,provenance,confusables
+npx tsx scripts/text-cli.ts check draft.md --fail-on hidden,provenance,confusables,text-provenance
 npx tsx scripts/text-cli.ts check draft.md --fail-on hidden,style --style-threshold 0.75
 
 # Clean a copy without overwriting the original
@@ -42,6 +43,10 @@ npx tsx scripts/text-cli.ts clean-unicode draft.md \
   --preset strict --out draft.clean.md --json
 npx tsx scripts/text-cli.ts clean-unicode draft.md \
   --preset maximum --enable variation-selector --out draft.max.md
+
+# Inspect and strip deterministic text provenance wrappers
+npx tsx scripts/text-cli.ts text-provenance draft.md
+npx tsx scripts/text-cli.ts text-provenance draft.md --strip --out draft.clean.md --json
 
 # Tighten a copy (deterministic phrase replacements only)
 npx tsx scripts/text-cli.ts unslop draft.md --out draft.tight.md --json --show-patterns
@@ -78,6 +83,7 @@ Every command includes:
 - `document` — frontmatter/meta/marker findings
 - `writing` — POV, tics, constructions, concept proximity, clichés, figurative hits
 - `stylometry` — MATTR, burstiness CV, weighted markers, score and confidence
+- `textProvenance` — C2PA A.7/A.8/A.9 framing, VSRMark frames, Unicode Tag payloads
 
 `--compact` removes JSON indentation.
 
@@ -94,9 +100,13 @@ Every command includes:
 1. `check --fail-on hidden,provenance,confusables` to see whether anything is
    worth acting on.
 2. `analyze --pov <choice>` for the full evidence.
-3. `clean-unicode --preset strict --out <copy>` for deterministic carriers.
-4. `unslop --out <copy>` only if the writer wants phrase-level tightening.
-5. Re-run `check` on the output.
+3. `text-provenance --strip --out <copy>` for recognized C2PA/VSRMark/Tag wrappers.
+4. `clean-unicode --preset strict --out <copy>` for remaining character carriers.
+5. `unslop --out <copy>` only if the writer wants phrase-level tightening.
+6. Re-run `check` on the output.
+
+The provenance stripper removes framing, not signatures or claims. It does not
+verify a C2PA signature, and it does not remove statistical token watermarks.
 
 Keep the original. The CLI never silently overwrites it, and its findings are
 revision prompts, not proof of authorship or watermark removal.

@@ -747,7 +747,7 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
               ) : subTab === 'style' ? (
                 <StyleMetricsPanel item={selectedItem} showToast={showToast} />
               ) : subTab === 'document' ? (
-                <DocumentProvenancePanel item={selectedItem} />
+                <DocumentProvenancePanel item={selectedItem} showToast={showToast} onAddCleaned={addCleanedText} />
               ) : subTab === 'unicode' ? (
                 <UnicodeDetailPanel
                   item={selectedItem}

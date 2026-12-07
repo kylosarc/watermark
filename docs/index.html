@@ -860,11 +860,11 @@
           </div>
           <div class="feature-card">
             <h3>Agent / CLI</h3>
-            <p>JSON-first local commands for analysis, checks, Unicode cleanup and phrase tightening: <code>npx tsx scripts/text-cli.ts</code>. Stable exit codes, stdin support, binary-input refusal and a versioned schema. See <code>docs/CLI.md</code>.</p>
+            <p>JSON-first local commands for analysis, checks, Unicode cleanup, text-provenance stripping and phrase tightening: <code>npx tsx scripts/text-cli.ts</code>. Stable exit codes, stdin support, binary-input refusal and a versioned schema. See <code>docs/CLI.md</code>.</p>
           </div>
           <div class="feature-card">
             <h3>Document Provenance</h3>
-            <p>Inspect Markdown frontmatter and HTML meta tags for generator, model, C2PA and AI-provenance declarations. Keys and values are treated differently to avoid false positives; nothing is rewritten automatically.</p>
+            <p>Inspect Markdown frontmatter, HTML meta tags, C2PA A.7/A.8/A.9 wrappers, VSRMark frames and Unicode Tag payloads. Decode framing and inspect payloads; stripping is explicit and lossless for recognized wrappers.</p>
           </div>
           <div class="feature-card">
             <h3>Mixed-Script &amp; Confusables</h3>

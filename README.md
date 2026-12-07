@@ -149,6 +149,8 @@ The project rule is simple: **everything should be falsifiable**. If a result ca
 * Preserve emoji/script glue, emoji variation selectors and valid paired bidi embeddings during cleanup
 * Flag mixed Latin/Cyrillic/Greek words and fullwidth ASCII with a readable Latin skeleton
 * Inspect Markdown frontmatter and HTML meta tags for generator/model/C2PA declarations without rewriting them
+* Decode C2PA A.7/A.8/A.9 text wrappers, VSRMark frames and Unicode Tag payloads
+* Strip recognized text-provenance framing losslessly, without touching ordinary prose
 * Count word pairs and repeated 3–5 word phrases within sentence boundaries
 * Show which provider watermarks can actually be verified, with cited sources
 
@@ -282,6 +284,7 @@ npm test
 npm run security:check
 npm run scan:provenance -- <file-or-directory>
 npm run --silent text -- analyze <file>
+npm run --silent text -- text-provenance <file> --strip --out <copy>
 ```
 
 The text CLI is JSON-first and local-only. See [`docs/CLI.md`](docs/CLI.md) for
@@ -313,6 +316,7 @@ src/
 │   ├── containerCarriers.ts Format-level metadata/C2PA carrier inventory
 │   ├── confusables.ts   Mixed-script and lookalike-word inspection
 │   ├── documentProvenance.ts Frontmatter, HTML meta and marker inspection
+│   ├── textProvenance.ts C2PA A.7/A.8/A.9, VSRMark and Tag wrappers
 │   └── ../scripts/text-cli.ts  JSON-first text CLI for agents
 │   ├── textExport.ts    Full JSON, complete TXT/CSV report, summary/phrase/NLP CSVs
 │   ├── writingAnalysis.ts POV, tics, clichés, echoes, frequency, readability

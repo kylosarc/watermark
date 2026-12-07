@@ -32,6 +32,11 @@ import {
 } from '../src/lib/textForensics';
 import { analyzeDocumentProvenance } from '../src/lib/documentProvenance';
 import { detectConfusables } from '../src/lib/confusables';
+import {
+  analyzeTextProvenance,
+  stripTextProvenance,
+  type TextProvenanceKind,
+} from '../src/lib/textProvenance';
 import { applyUnslop, detectUnslopPatterns } from '../src/lib/transform';
 
 const SCHEMA = 'watermark.text-cli/1.0';
@@ -62,6 +67,7 @@ Commands:
   unslop          Apply deterministic phrase/formatting replacements
   style           Stylometry only
   doc             Markdown frontmatter / HTML meta provenance only
+  text-provenance C2PA A.7/A.8/A.9, VSRMark and Unicode Tag wrappers
 
 Common options:
   --json                 JSON output (default for analyze/check/style/doc)
@@ -87,6 +93,12 @@ clean-unicode options:
 
 unslop options:
   --show-patterns        Include every matched replacement in JSON
+
+text-provenance options:
+  --strip                Strip recognized wrappers and print/write the result
+  --kinds a7,a8,a9,vsrmark,tags   Limit stripping to selected kinds
+  --out <path>           Write stripped text to a file
+  --in-place             Allow --out to replace the input
 
 Categories:
   ${HIDDEN_CATEGORY_DEFS.map((def) => def.id).join(', ')}
@@ -206,6 +218,7 @@ function analyze(rest: string[]): void {
     document: analyzeDocumentProvenance(input.text, input.name),
     writing,
     stylometry: analyzeStylometry(input.text),
+    textProvenance: analyzeTextProvenance(input.text),
   }, Boolean(values.compact));
 }
 
@@ -237,6 +250,7 @@ function check(rest: string[]): void {
   const confusables = detectConfusables(input.text);
   const style = analyzeStylometry(input.text);
   const provenanceDeclarations = document.findings.filter((finding) => finding.kind !== 'marker');
+  const textProvenance = analyzeTextProvenance(input.text);
   const findings: { kind: string; count: number; detail: string }[] = [];
 
   if (failOn.has('hidden') && hidden.totalSignals > 0) {
@@ -251,6 +265,13 @@ function check(rest: string[]): void {
       kind: 'document-provenance',
       count: provenanceDeclarations.length,
       detail: provenanceDeclarations.map((finding) => `${finding.kind}:${finding.label}`).join(', '),
+    });
+  }
+  if (failOn.has('text-provenance') && textProvenance.findings.length > 0) {
+    findings.push({
+      kind: 'text-provenance',
+      count: textProvenance.findings.length,
+      detail: textProvenance.findings.map((finding) => finding.kind).join(', '),
     });
   }
   if (failOn.has('confusables') && confusables.hits.length > 0) {
@@ -279,6 +300,7 @@ function check(rest: string[]): void {
       provenanceDeclarations: provenanceDeclarations.length,
       markers: document.markerCount,
       confusableWords: confusables.hits.length,
+      textProvenanceWrappers: textProvenance.findings.length,
       styleScore: style.score,
       styleConfidence: style.confidence,
     },
@@ -398,6 +420,67 @@ function unslop(rest: string[]): void {
   }
 }
 
+function textProvenance(rest: string[]): void {
+  const { values, positionals } = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: {
+      json: { type: 'boolean', default: true },
+      compact: { type: 'boolean', default: false },
+      strip: { type: 'boolean', default: false },
+      out: { type: 'string' },
+      'in-place': { type: 'boolean', default: false },
+      kinds: { type: 'string' },
+      help: { type: 'boolean', default: false },
+    },
+  });
+  if (values.help || positionals.length === 0) {
+    process.stdout.write(usage());
+    return;
+  }
+  const input = readInput(positionals[0]);
+  const report = analyzeTextProvenance(input.text);
+  if (!values.strip) {
+    outputJson({ ...meta(input, 'text-provenance'), ...report }, Boolean(values.compact));
+    return;
+  }
+
+  const kindMap: Record<string, TextProvenanceKind> = {
+    a7: 'c2pa-a7', a8: 'c2pa-a8', a9: 'c2pa-a9',
+    vsrmark: 'vsrmark', tags: 'unicode-tags', 'unicode-tags': 'unicode-tags',
+  };
+  const kinds = typeof values.kinds === 'string'
+    ? values.kinds.split(',').map((item) => item.trim()).filter(Boolean).map((item) => {
+      const kind = kindMap[item];
+      if (!kind) throw new Error(`unknown provenance kind: ${item}`);
+      return kind;
+    })
+    : undefined;
+  const stripped = stripTextProvenance(input.text, report.findings, kinds);
+
+  if (values.json) {
+    outputJson({
+      ...meta(input, 'text-provenance'),
+      strip: true,
+      removedFindings: stripped.removedFindings,
+      removedRanges: stripped.removedRanges,
+      output: { text: stripped.text, characters: stripped.text.length },
+      findings: report.findings,
+      note: 'Framing was removed deterministically. No signature verification was performed.',
+    }, Boolean(values.compact));
+    if (values.out) {
+      writeOutput(stripped.text, positionals[0], values.out as string, Boolean(values['in-place']));
+    }
+    return;
+  }
+
+  writeOutput(stripped.text, positionals[0], values.out as string | undefined, Boolean(values['in-place']));
+  if (stripped.removedFindings > 0) {
+    process.stderr.write(`stripped ${stripped.removedFindings} wrapper(s), ${stripped.removedRanges} range(s)
+`);
+  }
+}
+
 function style(rest: string[]): void {
   const { values, positionals } = parseArgs({
     args: rest,
@@ -445,6 +528,7 @@ function main(): void {
     case 'unslop': unslop(rest); break;
     case 'style': style(rest); break;
     case 'doc': doc(rest); break;
+    case 'text-provenance': textProvenance(rest); break;
     default:
       throw new Error(`unknown command: ${command}. Run with --help.`);
   }
