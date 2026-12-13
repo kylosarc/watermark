@@ -260,3 +260,33 @@
     gap: 2px;
   }
 }
+
+.style-criteria-panel {
+  padding: 9px 11px;
+  background: var(--color-surface-lowest);
+  border: 1px solid rgba(76, 215, 246, 0.2);
+  border-radius: 6px;
+}
+
+.style-criteria-panel > summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-primary);
+}
+
+.style-criteria-panel[open] > summary {
+  margin-bottom: 10px;
+}
+
+.style-score-audit {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(61, 73, 76, 0.25);
+  font-family: var(--font-mono);
+  font-size: 0.5625rem;
+  line-height: 1.45;
+  color: var(--color-outline);
+}

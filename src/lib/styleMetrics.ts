@@ -7,6 +7,8 @@
  * uncalibrated instead of being given a confident score.
  */
 
+import { DEFAULT_STYLE_CRITERIA, type StyleCriteria } from './styleCriteria';
+
 export type StyleConfidence = 'UNCALIBRATED' | 'CLEAN' | 'LOW' | 'MEDIUM' | 'HIGH';
 
 export interface StyleMarkerSpan {
@@ -34,7 +36,9 @@ export interface StylometryReport {
   markers: StyleMarker[];
   score: number | null;
   confidence: StyleConfidence;
-  status: 'ok' | 'insufficient_length';
+  status: 'ok' | 'insufficient_length' | 'no_criteria';
+  emDashCount: number;
+  criteria: StyleCriteria;
   notes: string[];
 }
 
@@ -94,6 +98,22 @@ const MARKER_PATTERNS: Array<{ pattern: RegExp; label: string; weight: number }>
   { pattern: /\bthe\s+fact\s+that\b/giu, label: 'the fact that', weight: 0.4 },
 ];
 
+export interface BuiltInMarker {
+  id: string;
+  label: string;
+  pattern: RegExp;
+  weight: number;
+}
+
+function markerId(label: string): string {
+  return `m-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
+}
+
+export const BUILT_IN_MARKERS: BuiltInMarker[] = MARKER_PATTERNS.map((marker) => ({
+  ...marker,
+  id: markerId(marker.label),
+}));
+
 function tokenize(text: string): string[] {
   return [...text.matchAll(WORD_RE)].map((match) => match[0].toLowerCase().replace(/’/g, "'"));
 }
@@ -146,31 +166,77 @@ function burstiness(sentences: string[]): number | null {
   return Math.sqrt(variance) / mean;
 }
 
-function scanMarkers(text: string): { markers: StyleMarker[]; weighted: number; count: number } {
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function addSpan(marker: StyleMarker, text: string, start: number, end: number): void {
+  marker.count += 1;
+  if (marker.spans.length < 6) {
+    marker.spans.push({
+      start,
+      end,
+      line: lineAt(text, start),
+      sample: snippet(text, start, end),
+    });
+  }
+}
+
+function scanMarkers(
+  text: string,
+  criteria: StyleCriteria,
+): { markers: StyleMarker[]; weighted: number; count: number; emDashCount: number } {
   const byLabel = new Map<string, StyleMarker>();
-  for (const definition of MARKER_PATTERNS) {
-    const pattern = new RegExp(definition.pattern.source, definition.pattern.flags.includes('g') ? definition.pattern.flags : `${definition.pattern.flags}g`);
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(text)) !== null) {
-      if (match[0].length === 0) break;
-      const existing = byLabel.get(definition.label) ?? {
-        label: definition.label,
-        count: 0,
-        weight: definition.weight,
-        spans: [],
-      };
-      existing.count += 1;
-      if (existing.spans.length < 6) {
-        existing.spans.push({
-          start: match.index,
-          end: match.index + match[0].length,
-          line: lineAt(text, match.index),
-          sample: snippet(text, match.index, match.index + match[0].length),
-        });
+  const addMarker = (label: string, weight: number, start: number, end: number): void => {
+    const existing = byLabel.get(label) ?? { label, count: 0, weight, spans: [] };
+    addSpan(existing, text, start, end);
+    byLabel.set(label, existing);
+  };
+
+  if (criteria.enabled['phrase-markers']) {
+    for (const definition of BUILT_IN_MARKERS) {
+      const override = criteria.markerOverrides[definition.id];
+      if (override?.enabled === false) continue;
+      const pattern = new RegExp(definition.pattern.source, definition.pattern.flags.includes('g') ? definition.pattern.flags : `${definition.pattern.flags}g`);
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(text)) !== null) {
+        if (match[0].length === 0) break;
+        addMarker(
+          override?.label?.trim() || definition.label,
+          (override?.weight ?? definition.weight) * criteria.phraseSensitivity,
+          match.index,
+          match.index + match[0].length,
+        );
       }
-      byLabel.set(definition.label, existing);
     }
   }
+
+  if (criteria.enabled['custom-terms']) {
+    for (const term of criteria.customTerms) {
+      if (!term.enabled || !term.phrase.trim()) continue;
+      const pattern = new RegExp(
+        `\\b${escapeRegExp(term.phrase.trim()).replace(/\s+/g, '\\s+')}\\b`,
+        'giu',
+      );
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(text)) !== null) {
+        if (match[0].length === 0) break;
+        addMarker(`Custom: ${term.label || term.phrase}`, term.weight, match.index, match.index + match[0].length);
+      }
+    }
+  }
+
+  const emDashCount = (text.match(/—/g) ?? []).length;
+  if (criteria.enabled['em-dashes'] && emDashCount >= criteria.emDashThreshold) {
+    let searchFrom = 0;
+    while (true) {
+      const index = text.indexOf('—', searchFrom);
+      if (index === -1) break;
+      addMarker('Em dash overuse', criteria.emDashWeight, index, index + 1);
+      searchFrom = index + 1;
+    }
+  }
+
   const markers = [...byLabel.values()].sort(
     (a, b) => b.count * b.weight - a.count * a.weight || a.label.localeCompare(b.label),
   );
@@ -178,6 +244,7 @@ function scanMarkers(text: string): { markers: StyleMarker[]; weighted: number; 
     markers,
     weighted: markers.reduce((sum, marker) => sum + marker.count * marker.weight, 0),
     count: markers.reduce((sum, marker) => sum + marker.count, 0),
+    emDashCount,
   };
 }
 
@@ -188,15 +255,19 @@ function confidenceFor(score: number): StyleConfidence {
   return 'CLEAN';
 }
 
-export function analyzeStylometry(text: string): StylometryReport {
+export function analyzeStylometry(
+  text: string,
+  criteria: StyleCriteria = DEFAULT_STYLE_CRITERIA,
+): StylometryReport {
   const words = tokenize(text);
   const sentences = splitSentences(text);
   const mattr = computeMattr(words);
   const cv = burstiness(sentences);
-  const { markers, weighted, count } = scanMarkers(text);
+  const { markers, weighted, count, emDashCount } = scanMarkers(text, criteria);
   const density = words.length > 0 ? (weighted / words.length) * 100 : 0;
   const notes: string[] = [
     'A gauge, not a verdict. This does not detect SynthID, Claude marks or any vendor watermark.',
+    'The score is a function of the enabled criteria, weights and thresholds. Compare scores only under the same settings.',
     'Phrase markers and rhythm can be deliberate style choices. Read the spans in context.',
   ];
 
@@ -213,6 +284,8 @@ export function analyzeStylometry(text: string): StylometryReport {
       score: null,
       confidence: 'UNCALIBRATED',
       status: 'insufficient_length',
+      emDashCount,
+      criteria,
       notes: [
         `Uncalibrated below ${STYLE_MIN_WORDS} words; no score is reported.`,
         ...notes,
@@ -220,23 +293,61 @@ export function analyzeStylometry(text: string): StylometryReport {
     };
   }
 
-  const burstinessScore = cv === null
-    ? null
-    : cv < 0.2 ? 0.95
+  const lexicalEnabled = criteria.enabled['phrase-markers']
+    || criteria.enabled['custom-terms']
+    || criteria.enabled['em-dashes'];
+  const burstinessScore = criteria.enabled.burstiness && cv !== null
+    ? (cv < 0.2 ? 0.95
       : cv < 0.35 ? 0.8
         : cv < 0.45 ? 0.5
           : cv < 0.6 ? 0.25
-            : 0.05;
-  const ngramScore = density >= 1.5 ? 1
-    : density >= 0.75 ? 0.75
-      : density >= 0.35 ? 0.45
-        : density >= 0.15 ? 0.2
-          : 0;
-  const diversityScore = mattr >= 0.68 && mattr <= 0.76 ? 0.4 : 0.1;
+            : 0.05)
+    : null;
+  const ngramScore = lexicalEnabled
+    ? (density >= 1.5 ? 1
+      : density >= 0.75 ? 0.75
+        : density >= 0.35 ? 0.45
+          : density >= 0.15 ? 0.2
+            : 0)
+    : null;
+  const diversityScore = criteria.enabled.mattr
+    ? (mattr >= 0.68 && mattr <= 0.76 ? 0.4 : 0.1)
+    : null;
 
-  const raw = burstinessScore === null
-    ? ((ngramScore * 0.45) + (diversityScore * 0.10)) / 0.55
-    : (burstinessScore * 0.45) + (ngramScore * 0.45) + (diversityScore * 0.10);
+  const components = [
+    { value: burstinessScore, weight: 0.45, label: 'burstiness' },
+    { value: ngramScore, weight: 0.45, label: 'markers' },
+    { value: diversityScore, weight: 0.10, label: 'MATTR' },
+  ].filter((component): component is { value: number; weight: number; label: string } => component.value !== null);
+
+  const disabled = [
+    !lexicalEnabled ? 'phrase, custom and em-dash markers' : '',
+    !criteria.enabled.burstiness ? 'burstiness' : '',
+    !criteria.enabled.mattr ? 'MATTR' : '',
+  ].filter(Boolean);
+  if (disabled.length > 0) notes.push(`Disabled criteria: ${disabled.join(', ')}.`);
+
+  if (components.length === 0) {
+    return {
+      wordCount: words.length,
+      sentenceCount: sentences.length,
+      mattr,
+      burstinessCv: cv,
+      markerCount: count,
+      weightedMarkerCount: weighted,
+      markerDensityPer100Words: density,
+      markers,
+      score: null,
+      confidence: 'UNCALIBRATED',
+      status: 'no_criteria',
+      emDashCount,
+      criteria,
+      notes: ['No assessment criteria are enabled. Enable at least one signal to calculate a score.', ...notes],
+    };
+  }
+
+  const totalWeight = components.reduce((sum, component) => sum + component.weight, 0);
+  const raw = components.reduce((sum, component) => sum + component.value * component.weight, 0) / totalWeight;
   const dampener = words.length >= STYLE_FULL_WEIGHT_WORDS
     ? 1
     : 0.55 + 0.45 * ((words.length - STYLE_MIN_WORDS) / (STYLE_FULL_WEIGHT_WORDS - STYLE_MIN_WORDS));
@@ -254,6 +365,8 @@ export function analyzeStylometry(text: string): StylometryReport {
     score,
     confidence: confidenceFor(score),
     status: 'ok',
+    emDashCount,
+    criteria,
     notes: [
       ...(words.length < STYLE_FULL_WEIGHT_WORDS
         ? [`Short sample (${words.length} words); score dampened toward zero until ${STYLE_FULL_WEIGHT_WORDS} words.`]

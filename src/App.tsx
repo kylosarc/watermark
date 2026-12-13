@@ -457,6 +457,7 @@ function AssertionSearch({ assertions }: { assertions: string[] }) {
 }
 
 import { BinaryInspector, HashCalculatorPanel, MetadataTab, ManifestCard, CryptoCheck, EmptyInspector, SanitizePanel } from './features/inspector';
+import { StyleCriteriaControls } from './features/settings/StyleCriteriaControls';
 import { BatchView } from './features/batch/BatchView';
 import { DiffView } from './features/provenance/DiffView';
 import { LineageView } from './features/provenance/LineageView';
@@ -548,6 +549,17 @@ function FutureView({ view, result, showToast }: { view: Exclude<View, 'inspecto
               <small>Evaluate the enabled rules against the current media on entry.</small>
             </span>
           </label>
+        </section>
+
+        <section className="settings-card">
+          <h2>AI Assessment Criteria</h2>
+          <p>
+            There is no universal AI score. These criteria are an editorial lens: enable
+            or disable built-in markers, adjust thresholds and weights, and add your own
+            phrases. The score changes by design. Export the settings to make a run
+            reproducible.
+          </p>
+          <StyleCriteriaControls showToast={showToast} />
         </section>
 
         <section className="settings-card">

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_STYLE_CRITERIA } from '../styleCriteria';
 import { STYLE_MIN_WORDS, analyzeStylometry, computeMattr } from '../styleMetrics';
 
 const AI_TEXT = [
@@ -52,6 +53,74 @@ describe('analyzeStylometry', () => {
     expect(report.markerDensityPer100Words).toBeGreaterThan(0);
     expect(report.status).toBe('ok');
     expect(report.notes.some((note) => note.includes('not a verdict'))).toBe(true);
+  });
+
+  it('honours em-dash and phrase-marker toggles', () => {
+    const text = `${AI_TEXT} — — — —`;
+    const enabled = analyzeStylometry(text);
+    const withoutEmDashes = analyzeStylometry(text, {
+      ...DEFAULT_STYLE_CRITERIA,
+      enabled: { ...DEFAULT_STYLE_CRITERIA.enabled, 'em-dashes': false },
+    });
+    const withoutPhrases = analyzeStylometry(text, {
+      ...DEFAULT_STYLE_CRITERIA,
+      enabled: { ...DEFAULT_STYLE_CRITERIA.enabled, 'phrase-markers': false },
+    });
+
+    expect(enabled.markers.some((marker) => marker.label === 'Em dash overuse')).toBe(true);
+    expect(withoutEmDashes.markers.some((marker) => marker.label === 'Em dash overuse')).toBe(false);
+    expect(enabled.markers.some((marker) => marker.label.includes('delve'))).toBe(true);
+    expect(withoutPhrases.markers.some((marker) => marker.label.includes('delve'))).toBe(false);
+  });
+
+  it('applies built-in marker overrides by stable id', () => {
+    const disabled = analyzeStylometry(AI_TEXT, {
+      ...DEFAULT_STYLE_CRITERIA,
+      markerOverrides: { 'm-delve-into': { enabled: false } },
+    });
+    const renamed = analyzeStylometry(AI_TEXT, {
+      ...DEFAULT_STYLE_CRITERIA,
+      markerOverrides: { 'm-delve-into': { label: 'My delve tell', weight: 3 } },
+    });
+
+    expect(disabled.markers.some((marker) => marker.label.includes('delve'))).toBe(false);
+    expect(renamed.markers.some((marker) => marker.label === 'My delve tell' && marker.weight === 3)).toBe(true);
+  });
+
+  it('adds custom dictionary terms with their own weight', () => {
+    const text = `${AI_TEXT} A custom tell appears here. A custom tell appears again.`;
+    const withTerm = analyzeStylometry(text, {
+      ...DEFAULT_STYLE_CRITERIA,
+      customTerms: [{ id: 'tell', phrase: 'custom tell', label: 'My tell', weight: 2.5, enabled: true }],
+    });
+    const withoutTerm = analyzeStylometry(text, {
+      ...DEFAULT_STYLE_CRITERIA,
+      customTerms: [{ id: 'tell', phrase: 'custom tell', label: 'My tell', weight: 2.5, enabled: false }],
+    });
+    const marker = withTerm.markers.find((entry) => entry.label === 'Custom: My tell');
+
+    expect(marker?.count).toBe(2);
+    expect(marker?.weight).toBe(2.5);
+    expect(withoutTerm.markers.some((entry) => entry.label === 'Custom: My tell')).toBe(false);
+    expect(withTerm.weightedMarkerCount).toBeGreaterThan(withoutTerm.weightedMarkerCount);
+  });
+
+  it('reports no criteria instead of inventing a score when every signal is off', () => {
+    const report = analyzeStylometry(AI_TEXT, {
+      ...DEFAULT_STYLE_CRITERIA,
+      enabled: {
+        'phrase-markers': false,
+        'em-dashes': false,
+        burstiness: false,
+        mattr: false,
+        'custom-terms': false,
+      },
+    });
+
+    expect(report.status).toBe('no_criteria');
+    expect(report.confidence).toBe('UNCALIBRATED');
+    expect(report.score).toBeNull();
+    expect(report.notes[0]).toContain('No assessment criteria');
   });
 
   it('refuses to score a short sample', () => {

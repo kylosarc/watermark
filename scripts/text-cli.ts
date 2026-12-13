@@ -19,6 +19,7 @@ import { parseArgs } from 'node:util';
 import { analyzeText } from '../src/lib/textAnalysis';
 import { analyzeWriting } from '../src/lib/writingAnalysis';
 import { analyzeStylometry } from '../src/lib/styleMetrics';
+import { DEFAULT_STYLE_CRITERIA, normalizeStyleCriteria, type StyleCriteria } from '../src/lib/styleCriteria';
 import {
   CLEAN_PRESET_DEFS,
   HIDDEN_CATEGORY_DEFS,
@@ -79,6 +80,7 @@ Common options:
 analyze options:
   --pov auto|first|second|third
   --include-dialogue     Include quoted dialogue in POV counts (default: excluded)
+  --criteria <path>      Style criteria JSON (exported from Settings)
 
 check options:
   --fail-on hidden,provenance,confusables,style
@@ -180,6 +182,14 @@ function meta(input: { name: string; bytes: number }, command: string): Json {
   };
 }
 
+function readCriteria(pathArg: unknown): StyleCriteria {
+  if (typeof pathArg !== 'string' || !pathArg) return DEFAULT_STYLE_CRITERIA;
+  const full = resolve(pathArg);
+  if (!existsSync(full)) throw new Error(`criteria file not found: ${pathArg}`);
+  const parsed = JSON.parse(readFileSync(full, 'utf8')) as { criteria?: StyleCriteria } | StyleCriteria;
+  return normalizeStyleCriteria('criteria' in parsed && parsed.criteria ? parsed.criteria : parsed);
+}
+
 function analyze(rest: string[]): void {
   const { values, positionals } = parseArgs({
     args: rest,
@@ -189,6 +199,7 @@ function analyze(rest: string[]): void {
       compact: { type: 'boolean', default: false },
       pov: { type: 'string', default: 'auto' },
       'include-dialogue': { type: 'boolean', default: false },
+      criteria: { type: 'string' },
       help: { type: 'boolean', default: false },
     },
   });
@@ -197,6 +208,7 @@ function analyze(rest: string[]): void {
     return;
   }
   const input = readInput(positionals[0]);
+  const criteria = readCriteria(values.criteria);
   const textAnalysis = analyzeText(input.text);
   const writing = analyzeWriting(input.text, {
     pov: values.pov as 'auto' | 'first' | 'second' | 'third',
@@ -217,7 +229,7 @@ function analyze(rest: string[]): void {
     confusables: detectConfusables(input.text),
     document: analyzeDocumentProvenance(input.text, input.name),
     writing,
-    stylometry: analyzeStylometry(input.text),
+    stylometry: analyzeStylometry(input.text, criteria),
     textProvenance: analyzeTextProvenance(input.text),
   }, Boolean(values.compact));
 }
@@ -231,6 +243,7 @@ function check(rest: string[]): void {
       compact: { type: 'boolean', default: false },
       'fail-on': { type: 'string', default: 'hidden,provenance' },
       'style-threshold': { type: 'string', default: '0.75' },
+      criteria: { type: 'string' },
       help: { type: 'boolean', default: false },
     },
   });
@@ -245,10 +258,11 @@ function check(rest: string[]): void {
     throw new Error('--style-threshold must be between 0 and 1');
   }
 
+  const criteria = readCriteria(values.criteria);
   const hidden = scanHiddenCharacters(input.text);
   const document = analyzeDocumentProvenance(input.text, input.name);
   const confusables = detectConfusables(input.text);
-  const style = analyzeStylometry(input.text);
+  const style = analyzeStylometry(input.text, criteria);
   const provenanceDeclarations = document.findings.filter((finding) => finding.kind !== 'marker');
   const textProvenance = analyzeTextProvenance(input.text);
   const findings: { kind: string; count: number; detail: string }[] = [];
@@ -487,6 +501,7 @@ function style(rest: string[]): void {
     allowPositionals: true,
     options: {
       compact: { type: 'boolean', default: false },
+      criteria: { type: 'string' },
       help: { type: 'boolean', default: false },
     },
   });
@@ -495,7 +510,8 @@ function style(rest: string[]): void {
     return;
   }
   const input = readInput(positionals[0]);
-  outputJson({ ...meta(input, 'style'), ...analyzeStylometry(input.text) }, Boolean(values.compact));
+  const criteria = readCriteria(values.criteria);
+  outputJson({ ...meta(input, 'style'), ...analyzeStylometry(input.text, criteria) }, Boolean(values.compact));
 }
 
 function doc(rest: string[]): void {

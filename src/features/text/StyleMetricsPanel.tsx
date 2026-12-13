@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { Activity, Clipboard, Download, Info } from 'lucide-react';
 import type { TextItem } from '../../lib/textAnalysis';
 import { analyzeStylometry } from '../../lib/styleMetrics';
+import { useStyleCriteria } from '../../lib/useStyleCriteria';
+import { StyleCriteriaControls } from '../settings/StyleCriteriaControls';
 import './StyleMetricsPanel.css';
 
 function scoreTone(confidence: string): string {
@@ -19,7 +21,11 @@ export function StyleMetricsPanel({
   item: TextItem;
   showToast: (message: string) => void;
 }) {
-  const report = useMemo(() => analyzeStylometry(item.content), [item.content]);
+  const criteria = useStyleCriteria();
+  const report = useMemo(
+    () => analyzeStylometry(item.content, criteria),
+    [item.content, criteria],
+  );
   const scorePercent = report.score === null ? null : Math.round(report.score * 100);
 
   function copyReport() {
@@ -44,8 +50,9 @@ export function StyleMetricsPanel({
         <div>
           <h3>Stylometry gauge</h3>
           <p>
-            Weighted AI-style phrase markers, sentence burstiness and MATTR. This is a
-            revision gauge, not a watermark detector or an authorship test.
+            Weighted AI-style phrase markers, sentence burstiness and MATTR. Criteria
+            are editable; this is a revision gauge, not a watermark detector or an
+            authorship test.
           </p>
         </div>
         <div className="style-actions">
@@ -58,6 +65,11 @@ export function StyleMetricsPanel({
         </div>
       </div>
 
+      <details className="style-criteria-panel">
+        <summary>Adjust assessment criteria</summary>
+        <StyleCriteriaControls showToast={showToast} />
+      </details>
+
       <div className={`style-score-card ${scoreTone(report.confidence)}`}>
         <div className="style-score-main">
           <span>Composite score</span>
@@ -68,15 +80,21 @@ export function StyleMetricsPanel({
           <div style={{ width: `${scorePercent ?? 0}%` }} />
         </div>
         <p>
-          {report.status === 'insufficient_length'
-            ? `Uncalibrated: ${report.wordCount} words. At least 30 are needed for a score.`
-            : report.confidence === 'HIGH'
+          {report.status === 'no_criteria'
+            ? 'No assessment criteria are enabled. Turn on at least one signal above.'
+            : report.status === 'insufficient_length'
+              ? `Uncalibrated: ${report.wordCount} words. At least 30 are needed for a score.`
+              : report.confidence === 'HIGH'
               ? 'Strong formulaic-signal cluster. Read the marked spans before editing.'
               : report.confidence === 'MEDIUM'
                 ? 'Some formulaic signals. Check whether the markers are deliberate.'
                 : report.confidence === 'LOW'
                   ? 'Weak formulaic signal. Style alone is not evidence of AI authorship.'
                   : 'No strong formulaic cluster in this sample.'}
+        </p>
+        <p className="style-score-audit">
+          Same text + different criteria = a different score. Export the criteria to
+          compare or reproduce a run.
         </p>
       </div>
 
@@ -87,6 +105,7 @@ export function StyleMetricsPanel({
         <div><span>Burstiness CV</span><strong>{report.burstinessCv === null ? '—' : report.burstinessCv.toFixed(3)}</strong></div>
         <div><span>Markers /100w</span><strong>{report.markerDensityPer100Words.toFixed(2)}</strong></div>
         <div><span>Weighted markers</span><strong>{report.weightedMarkerCount.toFixed(1)}</strong></div>
+        <div><span>Em dashes</span><strong>{report.emDashCount}</strong></div>
       </div>
 
       <div className="style-section">

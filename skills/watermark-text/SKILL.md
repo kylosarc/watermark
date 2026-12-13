@@ -39,12 +39,18 @@ npx tsx scripts/text-cli.ts <command> <file|->
    ```
    Preserve emoji/script glue and valid bidi by default. Do not use
    `--strip-context` unless the user explicitly wants an aggressive pass.
-4. **Tighten only if requested.** `unslop` is a deterministic phrase/formatting
+4. **Use the same criteria as the user.** If the user exported
+   `watermark-style-criteria.json`, pass it to `style`/`analyze`:
+   ```bash
+   npx tsx scripts/text-cli.ts style draft.md --criteria watermark-style-criteria.json
+   ```
+   Do not compare scores produced under different criteria.
+5. **Tighten only if requested.** `unslop` is a deterministic phrase/formatting
    pass; it is not a statistical watermark remover:
    ```bash
    npx tsx scripts/text-cli.ts unslop draft.md --out draft.tight.md --json
    ```
-5. **Re-run `check` on the output** and report the actual paths and exit codes.
+6. **Re-run `check` on the output** and report the actual paths and exit codes.
 
 ## Boundaries
 
