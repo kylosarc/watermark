@@ -96,7 +96,7 @@ describe('buildCompleteTextReportCSV', () => {
     expect(csv).toContain('"report","","schema","watermark.text-report/1.0"');
     expect(csv).toContain('"metrics","","word_count"');
     expect(csv).toContain('"top_words","model","count"');
-    expect(csv).toContain('"style","signal-1","signal"');
+    expect(csv).toContain('"metrics","","style_score"');
     expect(csv).toContain('"hidden_finding","\\u200B","code_point","U+200B"');
     expect(csv).toContain('"hidden_occurrence","\\u200B","position"');
     expect(csv).toContain('"ngram_entry","model was trained","trigram"');

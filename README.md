@@ -173,6 +173,7 @@ The project rule is simple: **everything should be falsifiable**. If a result ca
 * Suggest offline alternatives for repeated content words
 * Estimate Flesch Reading Ease, Flesch–Kincaid, and Gunning Fog; count adverbs, nominalisations, dialogue share, said-bookisms, and adverb tags
 * Adjust the local AI-style criteria: toggle built-in markers, em dashes, burstiness and MATTR, edit each built-in marker's label and weight, and add a custom phrase dictionary
+* Changes apply to the main AI score, batch badges/averages, Style tab, and complete exports
 * Inspect the full built-in marker table with its regex patterns; disable or reweight entries without editing executable regex
 * Export/import the criteria as versioned JSON (`watermark.style-criteria/1.0`) so a score can be reproduced
 * Export all writing findings in the complete TXT/CSV report

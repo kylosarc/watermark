@@ -15,6 +15,8 @@ import {
   type HiddenScanResult,
 } from './textForensics';
 import { analyzeWriting, suggestSynonyms, type WritingAnalysis } from './writingAnalysis';
+import { analyzeStylometry } from './styleMetrics';
+import { getStyleCriteria } from './styleCriteria';
 import {
   CLEANUP_LAYERS,
   CLEANUP_SOURCES,
@@ -43,6 +45,17 @@ function styleLabel(score: number): string {
   return 'Likely AI (heuristic)';
 }
 
+function exportStyleAssessment(text: string) {
+  const report = analyzeStylometry(text, getStyleCriteria());
+  const score = report.score === null ? null : Math.round(report.score * 100);
+  return {
+    report,
+    score,
+    label: score === null ? 'Uncalibrated' : styleLabel(score),
+    signals: report.markers.map((marker) => `${marker.label} ×${marker.count}`),
+  };
+}
+
 /** Build the complete JSON export object. */
 export function buildTextAnalysisExport(
   items: TextItem[],
@@ -61,6 +74,7 @@ export function buildTextAnalysisExport(
       pov: item.writingPov,
       ignoreDialogue: item.writingIgnoreDialogue,
     });
+    const style = exportStyleAssessment(item.content);
 
     return {
       id: item.id,
@@ -80,6 +94,8 @@ export function buildTextAnalysisExport(
       },
       analysis,
       writing,
+      stylometry: style.report,
+      styleScore: style.score,
       nlp: {
         available: Object.keys(analysis.posDistribution).length > 0,
         engine: 'wink-nlp (wink-eng-lite-web-model)',
@@ -136,12 +152,12 @@ export function buildTextAnalysisExport(
           note: 'Claude and SynthID text watermarks have no public local detector.',
         },
         styleHeuristic: {
-          level: 'inconclusive',
-          label: 'Inconclusive',
-          score: analysis.aiConfidence,
-          styleLabel: styleLabel(analysis.aiConfidence),
-          signals: analysis.aiSignals,
-          note: 'A style heuristic, not a watermark detector. Low scores do not prove human authorship.',
+          level: style.score === null ? 'uncalibrated' : 'inconclusive',
+          label: style.label,
+          score: style.score,
+          styleLabel: style.label,
+          signals: style.signals,
+          note: 'A user-configurable style heuristic, not a watermark detector. Changing settings changes the score. Low scores do not prove human authorship.',
         },
       },
       cleanupPipeline: {
@@ -198,10 +214,13 @@ export function buildTextAnalysisExport(
       totalWords,
       totalSentences: analyzed.reduce((sum, item) => sum + item.analysis.sentenceCount, 0),
       totalNlpTokens: analyzed.reduce((sum, item) => sum + item.analysis.nlpTokenCount, 0),
-      averageStyleScore:
-        analyzed.length > 0
-          ? analyzed.reduce((sum, item) => sum + item.analysis.aiConfidence, 0) / analyzed.length
-          : 0,
+      averageStyleScore: (() => {
+        const scores = analyzed
+          .map((item) => item.styleScore)
+          .filter((score): score is number => score !== null);
+        return scores.length > 0 ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null;
+      })(),
+      styleCriteria: getStyleCriteria(),
       itemsWithHiddenSignals: analyzed.filter((item) => item.hiddenCharacters.totalSignals > 0).length,
       hiddenSignalCount,
       itemsWithC2pa: analyzed.filter((item) => item.c2pa?.status === 'ready').length,
@@ -347,6 +366,7 @@ export function buildTextSummaryCSV(items: TextItem[]): string {
       pov: item.writingPov,
       ignoreDialogue: item.writingIgnoreDialogue,
     });
+    const style = exportStyleAssessment(item.content);
 
     return [
       item.id,
@@ -365,8 +385,8 @@ export function buildTextSummaryCSV(items: TextItem[]): string {
       analysis.repetitionScore,
       analysis.burstiness,
       analysis.sentenceUniformity,
-      analysis.aiConfidence,
-      analysis.aiSignals.join(' | '),
+      style.score ?? 'Uncalibrated',
+      style.signals.join(' | '),
       hidden.totalSignals,
       JSON.stringify(hidden.byCategory),
       hidden.normalization.form,
@@ -474,7 +494,8 @@ function reportSummaryCounts(items: TextItem[]) {
       pov: item.writingPov,
       ignoreDialogue: item.writingIgnoreDialogue,
     });
-    return { item, analysis, hidden, writing };
+    const style = exportStyleAssessment(item.content);
+    return { item, analysis, hidden, writing, style };
   });
 
   return {
@@ -524,7 +545,7 @@ export function buildCompleteTextReport(items: TextItem[]): string {
   pushField(lines, 'total_cliches', summary.cliches);
   pushField(lines, 'style_score_note', 'Heuristic only. It is not a watermark detector or an authorship test.');
 
-  summary.analyzed.forEach(({ item, analysis, hidden, writing }, index) => {
+  summary.analyzed.forEach(({ item, analysis, hidden, writing, style }, index) => {
     lines.push('');
     lines.push('='.repeat(78));
     lines.push(`ITEM ${index + 1} OF ${items.length}: ${reportItemName(item)}`);
@@ -562,8 +583,8 @@ export function buildCompleteTextReport(items: TextItem[]): string {
     pushField(lines, 'repetition_score', reportNumber(analysis.repetitionScore));
     pushField(lines, 'sentence_uniformity', analysis.sentenceUniformity);
     pushField(lines, 'burstiness', analysis.burstiness);
-    pushField(lines, 'style_score', analysis.aiConfidence);
-    pushField(lines, 'style_label', styleLabel(analysis.aiConfidence));
+    pushField(lines, 'style_score', style.score ?? 'Uncalibrated');
+    pushField(lines, 'style_label', style.label);
     pushField(lines, 'hidden_signal_count', analysis.hiddenSignalCount);
     pushField(lines, 'unicode_normalization', analysis.unicodeNormalization);
 
@@ -577,10 +598,10 @@ export function buildCompleteTextReport(items: TextItem[]): string {
     }
 
     pushSection(lines, 'Style signals');
-    if (analysis.aiSignals.length === 0) {
-      lines.push('(none)');
+    if (style.signals.length === 0) {
+      lines.push('(none from the enabled criteria)');
     } else {
-      for (const signal of analysis.aiSignals) {
+      for (const signal of style.signals) {
         lines.push(`- ${signal}`);
       }
     }
@@ -922,7 +943,7 @@ export function buildCompleteTextReportCSV(items: TextItem[]): string {
   row('', 'ALL', 'report', '', 'total_hidden_signals', summary.hiddenSignals, '');
   row('', 'ALL', 'report', '', 'items_with_c2pa', summary.withC2pa, '');
 
-  summary.analyzed.forEach(({ item, analysis, hidden, writing }) => {
+  summary.analyzed.forEach(({ item, analysis, hidden, writing, style }) => {
     const name = reportItemName(item);
     const id = item.id;
 
@@ -944,16 +965,16 @@ export function buildCompleteTextReportCSV(items: TextItem[]): string {
     row(id, name, 'metrics', '', 'repetition_score', reportNumber(analysis.repetitionScore), '');
     row(id, name, 'metrics', '', 'sentence_uniformity', analysis.sentenceUniformity, '');
     row(id, name, 'metrics', '', 'burstiness', analysis.burstiness, '');
-    row(id, name, 'metrics', '', 'style_score', analysis.aiConfidence, 'Heuristic only');
-    row(id, name, 'metrics', '', 'style_label', styleLabel(analysis.aiConfidence), 'Heuristic only');
+    row(id, name, 'metrics', '', 'style_score', style.score ?? 'Uncalibrated', 'Configurable heuristic');
+    row(id, name, 'metrics', '', 'style_label', style.label, 'Configurable heuristic');
     row(id, name, 'metrics', '', 'hidden_signal_count', analysis.hiddenSignalCount, '');
     row(id, name, 'metrics', '', 'unicode_normalization', analysis.unicodeNormalization, '');
 
     for (const [word, count] of analysis.topWords) {
       row(id, name, 'top_words', word, 'count', count, '');
     }
-    for (const [signalIndex, signal] of analysis.aiSignals.entries()) {
-      row(id, name, 'style', `signal-${signalIndex + 1}`, 'signal', signal, 'Heuristic signal');
+    for (const [signalIndex, signal] of style.signals.entries()) {
+      row(id, name, 'style', `signal-${signalIndex + 1}`, 'signal', signal, 'Configurable heuristic signal');
     }
 
     row(id, name, 'hidden_unicode', '', 'total_signals', hidden.totalSignals, '');

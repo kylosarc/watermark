@@ -50,6 +50,8 @@ import { UnicodeDetailPanel } from './UnicodePanel';
 import { WritingPanel } from './WritingPanel';
 import { DocumentProvenancePanel } from './DocumentProvenancePanel';
 import { StyleMetricsPanel } from './StyleMetricsPanel';
+import { analyzeStylometry, type StylometryReport } from '../../lib/styleMetrics';
+import { useStyleCriteria } from '../../lib/useStyleCriteria';
 import { ProviderStatusPanel } from './ProviderStatusPanel';
 import { sha256Hex } from '../../lib/file';
 import {
@@ -71,6 +73,7 @@ const EXAMPLE_TEXT = [
 let textIdCounter = 0;
 
 export function TextView({ showToast }: { showToast: (msg: string) => void }) {
+  const styleCriteria = useStyleCriteria();
   const [items, setItems] = useState<TextItem[]>(() => {
     const stored = getStoredTextItems();
     if (stored.length === 0) return [];
@@ -479,6 +482,26 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
   }
 
   const doneItems = items.filter((it) => it.status === 'done' && it.analysis);
+  const styleReports = useMemo(() => {
+    const reports = new Map<number, StylometryReport>();
+    for (const item of items) {
+      reports.set(item.id, analyzeStylometry(item.content, styleCriteria));
+    }
+    return reports;
+  }, [items, styleCriteria]);
+  const scoreOf = (item: TextItem): number | null => {
+    const report = styleReports.get(item.id);
+    return report && report.score !== null ? Math.round(report.score * 100) : null;
+  };
+  const doneScores = doneItems
+    .map((item) => scoreOf(item))
+    .filter((score): score is number => score !== null);
+  const averageScore = doneScores.length > 0
+    ? Math.round(doneScores.reduce((sum, score) => sum + score, 0) / doneScores.length)
+    : null;
+  const selectedStyleReport = selectedItem
+    ? styleReports.get(selectedItem.id) ?? analyzeStylometry(selectedItem.content, styleCriteria)
+    : null;
   const isIdle = items.length === 0;
 
   return (
@@ -624,8 +647,12 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
                     {it.status === 'analyzing' && <span className="txt-batch-item-status analyzing"><RefreshCw size={12} className="spin" /> Analyzing</span>}
                     {it.status === 'done' && it.analysis && (
                       <>
-                        <span className="txt-batch-item-badge" style={{ color: aiConfidenceColor(it.analysis.aiConfidence) }} title="Style heuristic only — not a watermark detector">
-                          AI {it.analysis.aiConfidence}%
+                        <span
+                          className="txt-batch-item-badge"
+                          style={{ color: scoreOf(it) === null ? 'var(--color-outline)' : aiConfidenceColor(scoreOf(it) ?? 0) }}
+                          title="Configurable style heuristic only — not a watermark detector"
+                        >
+                          AI {scoreOf(it) === null ? '—' : `${scoreOf(it)}%`}
                         </span>
                         {it.analysis.hiddenSignalCount > 0 && (
                           <span className="txt-batch-item-badge unicode" title="Hidden Unicode code points found by the deterministic scan">
@@ -726,6 +753,7 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
               {subTab === 'analysis' ? (
                 <TextDetailPanel
                   item={selectedItem}
+                  styleReport={selectedStyleReport ?? analyzeStylometry(selectedItem.content, styleCriteria)}
                   aiConfidenceColor={aiConfidenceColor}
                   aiConfidenceLabel={aiConfidenceLabel}
                   textSimResults={textSimResults}
@@ -772,8 +800,8 @@ export function TextView({ showToast }: { showToast: (msg: string) => void }) {
                 <div className="txt-stat"><span>Total Words</span><strong>{doneItems.reduce((s, it) => s + (it.analysis?.wordCount ?? 0), 0).toLocaleString()}</strong></div>
                 <div className="txt-stat">
                   <span>Avg AI Score</span>
-                  <strong style={{ color: aiConfidenceColor(doneItems.reduce((s, it) => s + (it.analysis?.aiConfidence ?? 0), 0) / doneItems.length) }}>
-                    {(doneItems.reduce((s, it) => s + (it.analysis?.aiConfidence ?? 0), 0) / doneItems.length).toFixed(0)}%
+                  <strong style={{ color: averageScore === null ? 'var(--color-outline)' : aiConfidenceColor(averageScore) }}>
+                    {averageScore === null ? '—' : `${averageScore}%`}
                   </strong>
                 </div>
                 <div className="txt-stat">
@@ -1050,6 +1078,7 @@ function NgramSection({
 
 function TextDetailPanel({
   item,
+  styleReport,
   aiConfidenceColor,
   aiConfidenceLabel,
   textSimResults,
@@ -1060,6 +1089,7 @@ function TextDetailPanel({
   onExportPhrases,
 }: {
   item: TextItem;
+  styleReport: StylometryReport;
   aiConfidenceColor: (c: number) => string;
   aiConfidenceLabel: (c: number) => string;
   textSimResults: { name: string; description: string; hash: string; preserved: boolean }[];
@@ -1077,6 +1107,16 @@ function TextDetailPanel({
       return createEmptyAnalysis();
     }
   })();
+
+  const styleScore = styleReport.score === null ? null : Math.round(styleReport.score * 100);
+  const styleScoreValue = styleScore ?? 0;
+  const noCriteria = styleReport.status === 'no_criteria';
+  const styleSignals = styleReport.markers.map((marker) => `${marker.label} ×${marker.count}`);
+  const scoreLabel = noCriteria
+    ? 'No criteria enabled'
+    : styleReport.status === 'insufficient_length'
+      ? 'Uncalibrated (sample too short)'
+      : aiConfidenceLabel(styleScoreValue);
 
   return (
     <div className="txt-results">
@@ -1111,30 +1151,48 @@ function TextDetailPanel({
       {/* AI Confidence */}
       <div className="txt-ai">
         <div className="txt-ai-header">
-          <Sparkles size={18} style={{ color: aiConfidenceColor(a.aiConfidence) }} />
+          <Sparkles size={18} style={{ color: styleScore === null ? 'var(--color-outline)' : aiConfidenceColor(styleScore) }} />
           <div>
-            <strong>Style Heuristic (experimental)</strong>
-            <span>{aiConfidenceLabel(a.aiConfidence)} · not a watermark detector</span>
+            <strong>Style assessment (configurable)</strong>
+            <span>{scoreLabel} · not a watermark detector</span>
           </div>
-          <strong className="txt-ai-score" style={{ color: aiConfidenceColor(a.aiConfidence) }}>{a.aiConfidence}%</strong>
+          <strong className="txt-ai-score" style={{ color: styleScore === null ? 'var(--color-outline)' : aiConfidenceColor(styleScore) }}>
+            {styleScore === null ? '—' : `${styleScore}%`}
+          </strong>
         </div>
         <div className="txt-ai-bar">
-          <div className="txt-ai-fill" style={{ width: `${a.aiConfidence}%`, background: aiConfidenceColor(a.aiConfidence) }} />
+          <div
+            className="txt-ai-fill"
+            style={{
+              width: `${styleScoreValue}%`,
+              background: styleScore === null ? 'var(--color-outline)' : aiConfidenceColor(styleScore),
+            }}
+          />
         </div>
-        {a.aiSignals.length > 0 && (
+        {(styleSignals.length > 0 || noCriteria || (styleScore !== null && !noCriteria)) && (
           <div className="txt-ai-signals">
-            {a.aiSignals.map((sig, i) => (
-              <div key={i} className="txt-ai-signal">
+            {noCriteria ? (
+              <div className="txt-ai-signal">
+                <AlertTriangle size={13} />
+                <span>No assessment criteria enabled. Open Settings → AI Assessment Criteria.</span>
+              </div>
+            ) : styleSignals.length > 0 ? styleSignals.map((sig) => (
+              <div key={sig} className="txt-ai-signal">
                 <AlertTriangle size={13} />
                 <span>{sig}</span>
               </div>
-            ))}
+            )) : styleScore !== null ? (
+              <div className="txt-ai-signal">
+                <Info size={13} />
+                <span>No enabled markers matched; rhythm and/or vocabulary diversity contributed.</span>
+              </div>
+            ) : null}
           </div>
         )}
         <p className="txt-ai-disclaimer">
-          This score looks at writing style. It cannot detect Claude or SynthID text watermarks,
-          and a low score does not prove human authorship. See “What can be verified?” for the
-          provider-level checks.
+          This score is calculated from your selected criteria; changing them changes the score.
+          It looks at writing style, cannot detect Claude or SynthID text watermarks, and a low
+          score does not prove human authorship. See “What can be verified?” for provider checks.
         </p>
       </div>
 
